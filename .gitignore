@@ -1,0 +1,17 @@
+# Build artifacts & APKs (published via GitHub Releases)
+*.apk
+.godot/*
+!.godot/global_script_class_cache.cfg
+
+# Signing keys & signatures
+*.pfx
+*.der
+*.bin
+*.keystore
+*.jks
+
+# Logs & debug screenshots
+logcat*.txt
+/*.png
+!icons/
+!icons/**
