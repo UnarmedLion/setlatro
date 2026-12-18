@@ -345,7 +345,7 @@ func show_wins_matrix(profile: Dictionary) -> void:
 # SETTINGS MODAL
 # =============================================================================
 
-func show_settings(sfx: SfxEngine, settings: Dictionary, on_change: Callable) -> void:
+func show_settings(sfx: SfxEngine, settings: Dictionary, on_change: Callable, on_new_run: Callable = Callable(), on_main_menu: Callable = Callable()) -> void:
 	_clear_body()
 	visible = true
 	_add_header("OPTIONS")
@@ -365,7 +365,7 @@ func show_settings(sfx: SfxEngine, settings: Dictionary, on_change: Callable) ->
 			sfx.play("click")
 			settings["speed"] = spd
 			on_change.call()
-			show_settings(sfx, settings, on_change)
+			show_settings(sfx, settings, on_change, on_new_run, on_main_menu)
 		)
 		sp_row.add_child(b)
 	vb.add_child(sp_row)
@@ -392,10 +392,42 @@ func show_settings(sfx: SfxEngine, settings: Dictionary, on_change: Callable) ->
 			sfx.play("click")
 			settings[key] = not on
 			on_change.call()
-			show_settings(sfx, settings, on_change)
+			show_settings(sfx, settings, on_change, on_new_run, on_main_menu)
 		)
 		row.add_child(b)
 		vb.add_child(row)
+
+	if on_new_run.is_valid() or on_main_menu.is_valid():
+		var sp := Control.new()
+		sp.custom_minimum_size = Vector2(0, 10)
+		vb.add_child(sp)
+		vb.add_child(HSeparator.new())
+		var nav_hb := HBoxContainer.new()
+		nav_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		nav_hb.add_theme_constant_override("separation", 16)
+		vb.add_child(nav_hb)
+
+		if on_new_run.is_valid():
+			var b_new := Button.new()
+			b_new.text = "New Run"
+			b_new.custom_minimum_size = Vector2(210, 52)
+			UITheme.style_button(b_new, UITheme.COL_GOLD, 19)
+			b_new.pressed.connect(func():
+				visible = false
+				on_new_run.call()
+			)
+			nav_hb.add_child(b_new)
+
+		if on_main_menu.is_valid():
+			var b_menu := Button.new()
+			b_menu.text = "Main Menu"
+			b_menu.custom_minimum_size = Vector2(210, 52)
+			UITheme.style_button(b_menu, UITheme.COL_MULT, 19)
+			b_menu.pressed.connect(func():
+				visible = false
+				on_main_menu.call()
+			)
+			nav_hb.add_child(b_menu)
 
 # =============================================================================
 # GAME OVER / VICTORY MODAL

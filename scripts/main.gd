@@ -530,10 +530,27 @@ func _build_game_ui() -> void:
 	UITheme.style_button(b_opt, UITheme.COL_PANEL_MID, 15)
 	b_opt.pressed.connect(func():
 		sfx.play("click")
+		var on_new_run := func():
+			sfx.play("special", 1.0, 20)
+			_is_animating = false
+			_selected_indices.clear()
+			_hint_indices.clear()
+			_inspect_bar.visible = false
+			run.start_new_run(run.deck_id, run.stake, "")
+			_refresh_all()
+			_show_toast("New Run Started!")
+		var on_main_menu := func():
+			sfx.play("click")
+			_is_animating = false
+			_selected_indices.clear()
+			_hint_indices.clear()
+			_inspect_bar.visible = false
+			run.save_run()
+			_show_title()
 		modals.show_settings(sfx, settings, func():
 			_apply_settings()
 			_refresh_all()
-		)
+		, on_new_run, on_main_menu)
 	)
 	bot_hb.add_child(_hud_deck_btn)
 	bot_hb.add_child(b_opt)
