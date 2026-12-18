@@ -1201,26 +1201,34 @@ func _build_cashout_stage() -> void:
 	vb.add_child(b_cash)
 
 func _build_shop_stage() -> void:
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 12)
-	_stage.add_child(vb)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	_stage.add_child(margin)
 
-	# Top Shop Row: Controls + Shop Cards
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 22)
+	margin.add_child(vb)
+
+	# Top Shop Row: Controls + Framed Shop Cards Shelf
 	var top_hb := HBoxContainer.new()
-	top_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_hb.add_theme_constant_override("separation", 16)
+	top_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_hb.add_theme_constant_override("separation", 24)
 	vb.add_child(top_hb)
 
 	var ctrl_vb := VBoxContainer.new()
-	ctrl_vb.add_theme_constant_override("separation", 10)
+	ctrl_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	ctrl_vb.add_theme_constant_override("separation", 14)
 	top_hb.add_child(ctrl_vb)
 
 	var b_next := Button.new()
 	b_next.text = "Next Round"
-	b_next.custom_minimum_size = Vector2(170, 56)
-	UITheme.style_button(b_next, UITheme.COL_MULT, 19)
+	b_next.custom_minimum_size = Vector2(196, 66)
+	UITheme.style_button(b_next, UITheme.COL_MULT, 20)
 	b_next.pressed.connect(func():
 		sfx.play("click")
 		run.leave_shop()
@@ -1232,9 +1240,9 @@ func _build_shop_stage() -> void:
 	var rr_cost := 0 if run.free_rerolls_left > 0 else run.reroll_cost
 	_shop_reroll_btn = Button.new()
 	_shop_reroll_btn.text = "Reroll ($%d)" % rr_cost
-	_shop_reroll_btn.custom_minimum_size = Vector2(170, 48)
+	_shop_reroll_btn.custom_minimum_size = Vector2(196, 56)
 	_shop_reroll_btn.disabled = not run.can_afford(rr_cost)
-	UITheme.style_button(_shop_reroll_btn, UITheme.COL_GREEN, 17)
+	UITheme.style_button(_shop_reroll_btn, UITheme.COL_GREEN, 18)
 	_shop_reroll_btn.pressed.connect(func():
 		var res := run.reroll_shop()
 		if bool(res["ok"]):
@@ -1246,38 +1254,64 @@ func _build_shop_stage() -> void:
 	)
 	ctrl_vb.add_child(_shop_reroll_btn)
 
+	var cards_panel := PanelContainer.new()
+	cards_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards_panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.08, 0.09, 0.14, 0.62), Color(0.32, 0.36, 0.48, 0.75), 14, 2, 14))
+	top_hb.add_child(cards_panel)
+
+	var cards_vb := VBoxContainer.new()
+	cards_vb.add_theme_constant_override("separation", 18)
+	cards_panel.add_child(cards_vb)
+	cards_vb.add_child(UITheme.make_label("SHOP CARDS", 11, UITheme.COL_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+
 	var items_hb := HBoxContainer.new()
-	items_hb.add_theme_constant_override("separation", 12)
-	top_hb.add_child(items_hb)
+	items_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	items_hb.add_theme_constant_override("separation", 26)
+	cards_vb.add_child(items_hb)
 
 	for i in range(run.shop_items.size()):
 		var item := run.shop_items[i]
 		if bool(item.get("sold", false)):
 			var sold_lbl := UITheme.make_label("SOLD", 16, UITheme.COL_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-			sold_lbl.custom_minimum_size = Vector2(92, 124)
+			sold_lbl.custom_minimum_size = Vector2(112, 152)
 			items_hb.add_child(sold_lbl)
 			continue
 		var cv := CardView.new()
 		cv.locked_badge = bool(item.get("locked", false))
 		if item["kind"] == "joker":
-			cv.setup_joker(item, false, Vector2(92, 124), int(item["cost"]))
+			cv.setup_joker(item, false, Vector2(112, 152), int(item["cost"]))
 		else:
-			cv.setup_consumable(item, Vector2(92, 124), int(item["cost"]))
+			cv.setup_consumable(item, Vector2(112, 152), int(item["cost"]))
 		var idx := i
 		cv.card_pressed.connect(func(_v): _inspect_shop_item(idx))
 		items_hb.add_child(cv)
 
-	# Bottom Shop Row: Voucher + Packs
+	# Bottom Shop Row: Framed Voucher Shelf + Framed Booster Packs Shelf
 	var bot_hb := HBoxContainer.new()
-	bot_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bot_hb.add_theme_constant_override("separation", 24)
 	vb.add_child(bot_hb)
+
+	var v_panel := PanelContainer.new()
+	v_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v_panel.size_flags_stretch_ratio = 1.0
+	v_panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.08, 0.09, 0.14, 0.62), Color(0.68, 0.56, 0.24, 0.72), 14, 2, 14))
+	bot_hb.add_child(v_panel)
+
+	var v_vb := VBoxContainer.new()
+	v_vb.add_theme_constant_override("separation", 18)
+	v_panel.add_child(v_vb)
+	v_vb.add_child(UITheme.make_label("ANTE VOUCHER", 11, UITheme.COL_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var v_hb := HBoxContainer.new()
+	v_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	v_vb.add_child(v_hb)
 
 	if run.shop_voucher_id != "":
 		var vdef := GameData.get_voucher(run.shop_voucher_id)
 		var vcost := run._apply_discount(int(vdef["cost"]))
 		var vcv := CardView.new()
-		vcv.setup_voucher(vdef, vcost, Vector2(106, 134))
+		vcv.setup_voucher(vdef, vcost, Vector2(122, 156))
 		vcv.card_pressed.connect(func(_v):
 			sfx.play("click")
 			var txt := "[b][color=#ffd43b]%s[/color][/b] — %s" % [vdef["name"], str(vdef["desc"])]
@@ -1292,7 +1326,27 @@ func _build_shop_stage() -> void:
 					_show_toast(str(res["msg"]))
 			_show_inspect(txt, [{"label": "Buy $%d" % vcost, "color": UITheme.COL_GOLD, "cb": cb_v}])
 		)
-		bot_hb.add_child(vcv)
+		v_hb.add_child(vcv)
+	else:
+		var red_lbl := UITheme.make_label("REDEEMED", 14, UITheme.COL_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		red_lbl.custom_minimum_size = Vector2(122, 156)
+		v_hb.add_child(red_lbl)
+
+	var p_panel := PanelContainer.new()
+	p_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p_panel.size_flags_stretch_ratio = 1.6
+	p_panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.08, 0.09, 0.14, 0.62), Color(0.30, 0.52, 0.78, 0.72), 14, 2, 14))
+	bot_hb.add_child(p_panel)
+
+	var p_vb := VBoxContainer.new()
+	p_vb.add_theme_constant_override("separation", 18)
+	p_panel.add_child(p_vb)
+	p_vb.add_child(UITheme.make_label("BOOSTER PACKS", 11, Color(0.55, 0.85, 1.0), HORIZONTAL_ALIGNMENT_CENTER))
+
+	var packs_hb := HBoxContainer.new()
+	packs_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	packs_hb.add_theme_constant_override("separation", 32)
+	p_vb.add_child(packs_hb)
 
 	for i in range(run.shop_packs.size()):
 		var pk := run.shop_packs[i]
@@ -1300,7 +1354,7 @@ func _build_shop_stage() -> void:
 			continue
 		var pdef := GameData.get_pack(str(pk["id"]))
 		var pcv := CardView.new()
-		pcv.setup_pack(pdef, int(pk["cost"]), Vector2(106, 134))
+		pcv.setup_pack(pdef, int(pk["cost"]), Vector2(122, 156))
 		var idx := i
 		pcv.card_pressed.connect(func(_v):
 			sfx.play("click")
@@ -1316,7 +1370,7 @@ func _build_shop_stage() -> void:
 					_show_toast(str(res["msg"]))
 			_show_inspect(txt, [{"label": "Open $%d" % int(pk["cost"]), "color": UITheme.COL_CHIPS, "cb": cb_pk}])
 		)
-		bot_hb.add_child(pcv)
+		packs_hb.add_child(pcv)
 
 func _inspect_shop_item(idx: int) -> void:
 	sfx.play("click")

@@ -16,7 +16,7 @@ SIG_TMP = os.path.abspath("setlatro/v2_sig.bin")
 
 PKG_NAME = "com.setlatro.android"
 APP_LABEL = "Setlatro"
-VERSION_NAME = "1.2.0"
+VERSION_NAME = "1.2.1"
 
 ICON_REPLACEMENTS = {
     "res/drawable/splash_icon.webp": "setlatro/icons/splash_432.png",
