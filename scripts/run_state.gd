@@ -61,6 +61,7 @@ var ante_boss_pool_used: Array[String] = []
 
 # Shop & Pack state
 var shop_items: Array[Dictionary] = []
+var locked_shop_item: Dictionary = {}
 var shop_voucher_id: String = ""
 var shop_packs: Array[Dictionary] = []
 var reroll_cost: int = 5
@@ -69,6 +70,7 @@ var free_rerolls_left: int = 0
 var active_pack: Dictionary = {}
 var pack_choices: Array[Dictionary] = []
 var pack_picks_left: int = 0
+var pack_sample_cards: Array[CardModel] = []
 
 var pending_cashout: Dictionary = {}
 
@@ -126,6 +128,8 @@ func start_new_run(p_deck_id: String, p_stake_idx: int, p_seed: String = "") -> 
 	consumables.clear()
 	vouchers.clear()
 	active_tags.clear()
+	locked_shop_item.clear()
+	pack_sample_cards.clear()
 	played_hand_types_this_round.clear()
 	first_hand_type_this_round = ""
 	last_consumable_id = ""
@@ -193,6 +197,13 @@ func _build_starting_deck() -> void:
 				for col in range(3):
 					for shd in range(3):
 						full_deck.append(_make_card(cnt, sh, col, shd))
+		if deck_id == "gilded":
+			var indices: Array[int] = []
+			for i in range(full_deck.size()):
+				indices.append(i)
+			_shuffle_array(indices)
+			for k in range(mini(6, indices.size())):
+				full_deck[indices[k]].enhancement = "gold"
 
 func _make_card(cnt: int, sh: int, col: int, shd: int) -> CardModel:
 	var c := CardModel.new(_next_uid, cnt, sh, col, shd)
@@ -230,6 +241,8 @@ func _update_blind_target() -> void:
 	var base := float(GameData.get_ante_base_score(ante, stake_idx))
 	if deck_id == "plasma":
 		base *= 2.0
+	elif deck_id == "gilded":
+		base *= 1.15
 	if blind_idx == 0:
 		blind_target = base
 	elif blind_idx == 1:
@@ -239,12 +252,18 @@ func _update_blind_target() -> void:
 		var mult := float(bdef.get("mult", 2.0))
 		blind_target = round(base * mult / 10.0) * 10.0
 
+func can_afford(cost: int) -> bool:
+	if cost <= 0:
+		return true
+	var min_bal := -20 if has_joker("credit_card") else 0
+	return (money - cost) >= min_bal
+
 func reroll_boss_blind() -> bool:
 	if not has_voucher("directors_cut") and not has_voucher("retcon"):
 		return false
 	if boss_rerolled_this_ante and not has_voucher("retcon"):
 		return false
-	if money < 10:
+	if not can_afford(10):
 		return false
 	money -= 10
 	boss_rerolled_this_ante = true
@@ -295,6 +314,48 @@ func max_consumable_slots() -> int:
 			s += 1
 	return s
 
+func get_copy_target_status(idx: int) -> Dictionary:
+	if idx < 0 or idx >= jokers.size():
+		return {"compatible": false, "target_name": "", "reason": "Invalid slot", "bbcode": ""}
+	var jid := str(jokers[idx]["id"])
+	if jid != "blueprint" and jid != "brainstorm":
+		return {"compatible": false, "target_name": "", "reason": "", "bbcode": ""}
+	var t_idx := (idx + 1) if jid == "blueprint" else 0
+	if t_idx < 0 or t_idx >= jokers.size():
+		return {"compatible": false, "target_name": "", "reason": "No Joker in target slot", "bbcode": "\n[color=#ff5252][b]Incompatible[/b] (No Joker in target slot)[/color]"}
+	if t_idx == idx:
+		return {"compatible": false, "target_name": "", "reason": "Cannot copy itself", "bbcode": "\n[color=#ff5252][b]Incompatible[/b] (Cannot copy itself)[/color]"}
+
+	var visited := {idx: true}
+	var cur := t_idx
+	while cur >= 0 and cur < jokers.size():
+		if visited.has(cur):
+			return {"compatible": false, "target_name": "", "reason": "Copy loop", "bbcode": "\n[color=#ff5252][b]Incompatible[/b] (Copy loop)[/color]"}
+		visited[cur] = true
+		if not is_joker_active(cur):
+			var dname := str(GameData.get_joker(str(jokers[cur]["id"]))["name"])
+			return {"compatible": false, "target_name": dname, "reason": "Target disabled/perished", "bbcode": "\n[color=#ff5252][b]Incompatible[/b] (%s disabled)[/color]" % dname}
+		var cid := str(jokers[cur]["id"])
+		if cid == "blueprint":
+			cur = cur + 1
+			if cur >= jokers.size():
+				return {"compatible": false, "target_name": "", "reason": "Chain ends empty", "bbcode": "\n[color=#ff5252][b]Incompatible[/b] (Chain ends empty)[/color]"}
+			continue
+		if cid == "brainstorm":
+			cur = 0
+			continue
+		var tname := str(GameData.get_joker(cid)["name"])
+		var non_copy := [
+			"juggler", "drunkard", "fuzzy_logic", "smeared_ink", "splash",
+			"chaos_clown", "to_the_moon", "oops_all_6s", "chicot", "perkeo",
+			"egg", "golden_joker", "rocket", "credit_card", "invisible_joker"
+		]
+		if non_copy.has(cid):
+			return {"compatible": false, "target_name": tname, "reason": "%s cannot be copied" % tname, "bbcode": "\n[color=#ff5252][b]Incompatible[/b] (%s is passive)[/color]" % tname}
+		return {"compatible": true, "target_name": tname, "reason": "", "bbcode": "\n[color=#51cf66][b]Compatible[/b] (copying %s)[/color]" % tname}
+
+	return {"compatible": false, "target_name": "", "reason": "No target", "bbcode": "\n[color=#ff5252][b]Incompatible[/b] (No target)[/color]"}
+
 func get_effective_joker_id(idx: int, depth: int = 0) -> String:
 	if depth > 6 or not is_joker_active(idx):
 		return ""
@@ -341,6 +402,12 @@ func add_joker(jid: String, edition: String = "none", eternal: bool = false, per
 		"rocket": st = {"payout": 1}
 		"canio": st = {"xmult": 1.0}
 		"yorick": st = {"xmult": 1.0, "discards_rem": 15}
+		"popcorn": st = {"mult": 20}
+		"ramen": st = {"xmult": 2.0}
+		"campfire": st = {"xmult": 1.0}
+		"loyalty_card": st = {"rem": 5}
+		"invisible_joker": st = {"rounds": 0}
+		"fortuna": st = {"xmult": 1.0}
 	jokers.append({
 		"id": jid,
 		"edition": edition,
@@ -453,7 +520,7 @@ func _grant_skip_tag(tag_id: String) -> String:
 	var tdef := GameData.get_tag(tag_id)
 	match tag_id:
 		"economy":
-			var gain := mini(40, money)
+			var gain := mini(40, maxi(0, money))
 			money += gain
 			total_money_earned += gain
 			return "Economy Tag: +$%d!" % gain
@@ -623,6 +690,9 @@ func discard_selected(indices: Array) -> Dictionary:
 				rem += 15
 				jokers[i]["state"]["xmult"] = float(jokers[i]["state"].get("xmult", 1.0)) + 1.0
 			jokers[i]["state"]["discards_rem"] = rem
+		elif eff == "ramen":
+			var rx := float(jokers[i]["state"].get("xmult", 2.0)) - 0.05 * float(indices.size())
+			jokers[i]["state"]["xmult"] = maxf(1.0, rx)
 
 	_refill_board(board_size)
 	_refresh_board_debuffs()
@@ -677,7 +747,7 @@ func play_selected(indices: Array) -> Dictionary:
 
 	# Boss: The Tooth
 	if blind_idx == 2 and not boss_disabled and current_boss_id == "the_tooth":
-		var loss := mini(money, sel.size())
+		var loss := sel.size()
 		money -= loss
 		if loss > 0:
 			events.append({"type": "boss", "text": "The Tooth: -$%d" % loss})
@@ -1050,6 +1120,39 @@ func play_selected(indices: Array) -> Dictionary:
 				if yx > 1.0:
 					mult *= yx
 					j_pops.append("X%.1fM" % yx)
+			"popcorn":
+				var pm := int(jokers[ji]["state"].get("mult", 20))
+				if pm > 0:
+					mult += float(pm)
+					j_pops.append("+%dM" % pm)
+			"abstract":
+				var am := jokers.size() * 3
+				if am > 0:
+					mult += float(am)
+					j_pops.append("+%dM" % am)
+			"loyalty_card":
+				var lrem := int(jokers[ji]["state"].get("rem", 5)) - 1
+				if lrem <= 0:
+					jokers[ji]["state"]["rem"] = 5
+					mult *= 4.0
+					j_pops.append("X4M")
+				else:
+					jokers[ji]["state"]["rem"] = lrem
+			"ramen":
+				var rxm := float(jokers[ji]["state"].get("xmult", 2.0))
+				if rxm > 1.0:
+					mult *= rxm
+					j_pops.append("X%.2fM" % rxm)
+			"campfire":
+				var cfx := float(jokers[ji]["state"].get("xmult", 1.0))
+				if cfx > 1.0:
+					mult *= cfx
+					j_pops.append("X%.2fM" % cfx)
+			"fortuna":
+				var ftx := float(jokers[ji]["state"].get("xmult", 1.0))
+				if ftx > 1.0:
+					mult *= ftx
+					j_pops.append("X%.1fM" % ftx)
 
 		# Joker's own Edition
 		match j_ed:
@@ -1163,15 +1266,30 @@ func _trigger_end_of_round_effects() -> void:
 			for _m in range(1 + mime_count):
 				add_consumable(pid)
 
-	# Perishable & Egg & Rental Jokers
+	# Perishable, Egg, Popcorn, Invisible Joker, Campfire & Rental Jokers
+	var to_drop: Array[Dictionary] = []
 	for j in jokers:
 		j["face_down"] = false
 		if str(j["id"]) == "egg":
 			j["sell_bonus"] = int(j.get("sell_bonus", 0)) + 3
+		elif str(j["id"]) == "popcorn":
+			var pm := int(j["state"].get("mult", 20)) - 4
+			j["state"]["mult"] = pm
+			if pm <= 0:
+				to_drop.append(j)
+		elif str(j["id"]) == "invisible_joker":
+			j["state"]["rounds"] = mini(2, int(j["state"].get("rounds", 0)) + 1)
+		elif str(j["id"]) == "campfire" and blind_idx == 2:
+			j["state"]["xmult"] = 1.0
 		if bool(j.get("perishable", false)) and int(j.get("perishable_left", 0)) > 0:
 			j["perishable_left"] = int(j["perishable_left"]) - 1
 		if bool(j.get("rental", false)):
-			money = maxi(0, money - 3)
+			money -= 3
+	for dj in to_drop:
+		jokers.erase(dj)
+
+	if blind_idx == 2 and deck_id == "anaglyph":
+		_grant_skip_tag(_pick_random_tag())
 
 	pending_cashout = compute_cashout()
 	phase = "cashout"
@@ -1203,16 +1321,16 @@ func compute_cashout() -> Dictionary:
 		if hands_left > 0:
 			items.append({"label": "Remaining Hands (%d x $1)" % hands_left, "amount": hands_left})
 			total += hands_left
-		var int_cap := 5
+		var int_cap := 8 if deck_id == "gilded" else 5
 		if has_voucher("seed_money"):
-			int_cap = 10
+			int_cap += 5
 		if has_voucher("money_tree"):
-			int_cap = 20
+			int_cap += 10
 		var per_5 := 1
 		for ji in range(jokers.size()):
 			if get_effective_joker_id(ji) == "to_the_moon":
 				per_5 += 1
-		var interest := mini(int_cap, int(floor(float(money) / 5.0))) * per_5
+		var interest := mini(int_cap, int(floor(float(maxi(0, money)) / 5.0))) * per_5
 		if interest > 0:
 			items.append({"label": "Interest", "amount": interest})
 			total += interest
@@ -1288,6 +1406,8 @@ func _base_reroll_cost() -> int:
 		c -= 2
 	if has_voucher("reroll_glut"):
 		c -= 2
+	if has_joker("fortuna"):
+		c -= 2
 	return maxi(1, c)
 
 func _shop_discount_mult() -> float:
@@ -1313,10 +1433,17 @@ func _shop_slot_count() -> int:
 func _populate_shop_items() -> void:
 	shop_items.clear()
 	var slots := _shop_slot_count()
-	for s_i in range(slots):
+	var start_i := 0
+	if not locked_shop_item.is_empty():
+		var locked_copy := locked_shop_item.duplicate(true)
+		locked_copy["locked"] = true
+		locked_copy["sold"] = false
+		shop_items.append(locked_copy)
+		start_i = 1
+	for s_i in range(start_i, slots):
 		var item := _roll_shop_card()
-		# Check Skip Tag modifiers on first Joker slot
-		if s_i == 0 and item["kind"] == "joker":
+		# Check Skip Tag modifiers on first unlocked Joker slot
+		if s_i == start_i and item["kind"] == "joker":
 			for tag in ["uncommon", "rare", "foil", "holo", "poly", "negative"]:
 				if active_tags.has(tag):
 					active_tags.erase(tag)
@@ -1329,9 +1456,24 @@ func _populate_shop_items() -> void:
 					item["cost"] = 0
 					break
 		shop_items.append(item)
-	if active_tags.has("coupon"):
-		# Coupon applies to initial shop items and packs; cleared when leaving shop
-		pass
+
+func toggle_lock_shop_item(idx: int) -> Dictionary:
+	if idx < 0 or idx >= shop_items.size():
+		return {"ok": false, "msg": "Invalid item."}
+	var item := shop_items[idx]
+	if bool(item.get("sold", false)):
+		return {"ok": false, "msg": "Already sold."}
+	if bool(item.get("locked", false)):
+		item["locked"] = false
+		locked_shop_item.clear()
+		save_run()
+		return {"ok": true, "locked": false, "msg": "Unlocked shop card."}
+	for si in shop_items:
+		si["locked"] = false
+	item["locked"] = true
+	locked_shop_item = item.duplicate(true)
+	save_run()
+	return {"ok": true, "locked": true, "msg": "Locked card for next shops!"}
 
 func _roll_shop_card() -> Dictionary:
 	var r := rng.randf()
@@ -1385,7 +1527,7 @@ func _populate_shop_packs() -> void:
 
 func reroll_shop() -> Dictionary:
 	var cost := 0 if free_rerolls_left > 0 else reroll_cost
-	if money < cost:
+	if not can_afford(cost):
 		return {"ok": false, "msg": "Not enough money!"}
 	money -= cost
 	if free_rerolls_left > 0:
@@ -1399,6 +1541,42 @@ func reroll_shop() -> Dictionary:
 	save_run()
 	return {"ok": true}
 
+func _notify_fortuna_buy() -> void:
+	for ji in range(jokers.size()):
+		if get_effective_joker_id(ji) == "fortuna":
+			jokers[ji]["state"]["xmult"] = float(jokers[ji]["state"].get("xmult", 1.0)) + 0.2
+
+func can_buy_and_use(item: Dictionary) -> bool:
+	if str(item.get("kind", "")) != "consumable":
+		return false
+	var cid := str(item.get("id", ""))
+	if cid == "fool":
+		return last_consumable_id != ""
+	var cdef := GameData.get_consumable(cid)
+	return int(cdef.get("min_sel", 0)) == 0
+
+func buy_and_use_shop_item(idx: int) -> Dictionary:
+	if idx < 0 or idx >= shop_items.size():
+		return {"ok": false, "msg": "Invalid item."}
+	var item := shop_items[idx]
+	if bool(item.get("sold", false)):
+		return {"ok": false, "msg": "Already sold."}
+	if not can_buy_and_use(item):
+		return {"ok": false, "msg": "Cannot use immediately."}
+	var cost := int(item["cost"])
+	if not can_afford(cost):
+		return {"ok": false, "msg": "Need $%d!" % cost}
+	var res := _apply_consumable_effect(str(item["id"]), [])
+	if not bool(res.get("ok", false)):
+		return res
+	money -= cost
+	item["sold"] = true
+	if bool(item.get("locked", false)):
+		locked_shop_item.clear()
+	_notify_fortuna_buy()
+	save_run()
+	return res
+
 func buy_shop_item(idx: int) -> Dictionary:
 	if idx < 0 or idx >= shop_items.size():
 		return {"ok": false, "msg": "Invalid item."}
@@ -1406,7 +1584,7 @@ func buy_shop_item(idx: int) -> Dictionary:
 	if bool(item.get("sold", false)):
 		return {"ok": false, "msg": "Already sold."}
 	var cost := int(item["cost"])
-	if money < cost:
+	if not can_afford(cost):
 		return {"ok": false, "msg": "Need $%d!" % cost}
 
 	if item["kind"] == "joker":
@@ -1418,6 +1596,9 @@ func buy_shop_item(idx: int) -> Dictionary:
 
 	money -= cost
 	item["sold"] = true
+	if bool(item.get("locked", false)):
+		locked_shop_item.clear()
+	_notify_fortuna_buy()
 	save_run()
 	return {"ok": true}
 
@@ -1426,7 +1607,7 @@ func buy_voucher() -> Dictionary:
 		return {"ok": false, "msg": "No voucher available."}
 	var vdef := GameData.get_voucher(shop_voucher_id)
 	var cost := _apply_discount(int(vdef.get("cost", 10)))
-	if money < cost:
+	if not can_afford(cost):
 		return {"ok": false, "msg": "Need $%d!" % cost}
 	money -= cost
 	vouchers.append(shop_voucher_id)
@@ -1435,6 +1616,7 @@ func buy_voucher() -> Dictionary:
 	elif shop_voucher_id == "antimatter":
 		joker_slots += 1
 	shop_voucher_id = ""
+	_notify_fortuna_buy()
 	save_run()
 	return {"ok": true}
 
@@ -1445,10 +1627,11 @@ func buy_pack(idx: int) -> Dictionary:
 	if bool(pk_entry.get("opened", false)):
 		return {"ok": false, "msg": "Pack already opened."}
 	var cost := int(pk_entry["cost"])
-	if money < cost:
+	if not can_afford(cost):
 		return {"ok": false, "msg": "Need $%d!" % cost}
 	money -= cost
 	pk_entry["opened"] = true
+	_notify_fortuna_buy()
 	_open_pack(str(pk_entry["id"]))
 	save_run()
 	return {"ok": true}
@@ -1458,8 +1641,14 @@ func _open_pack(pack_id: String) -> void:
 	active_pack = pdef
 	pack_picks_left = int(pdef.get("picks", 1))
 	pack_choices.clear()
+	pack_sample_cards.clear()
 	phase = "pack"
 	var kind := str(pdef.get("kind", "arcana"))
+	if (kind == "arcana" or kind == "spectral") and not full_deck.is_empty():
+		var pool := full_deck.duplicate()
+		_shuffle_array(pool)
+		for k in range(mini(6, pool.size())):
+			pack_sample_cards.append(pool[k])
 	var cnt := int(pdef.get("choices", 3))
 
 	for i in range(cnt):
@@ -1496,6 +1685,33 @@ func _open_pack(pack_id: String) -> void:
 					card.seal = seals[rng.randi() % seals.size()]
 				pack_choices.append({"kind": "playing", "card": card, "picked": false})
 
+func move_pack_sample_card(idx: int, delta: int) -> bool:
+	var n := idx + delta
+	if idx < 0 or idx >= pack_sample_cards.size() or n < 0 or n >= pack_sample_cards.size():
+		return false
+	var tmp := pack_sample_cards[idx]
+	pack_sample_cards[idx] = pack_sample_cards[n]
+	pack_sample_cards[n] = tmp
+	return true
+
+func use_pack_consumable_now(choice_idx: int, sample_indices: Array) -> Dictionary:
+	if choice_idx < 0 or choice_idx >= pack_choices.size() or pack_picks_left <= 0:
+		return {"ok": false, "msg": "Cannot use."}
+	var ch := pack_choices[choice_idx]
+	if bool(ch.get("picked", false)) or ch["kind"] != "consumable":
+		return {"ok": false, "msg": "Not a consumable."}
+	var cid := str(ch["id"])
+	var res := _apply_consumable_effect(cid, sample_indices, pack_sample_cards)
+	if not bool(res.get("ok", false)):
+		return res
+	ch["picked"] = true
+	pack_picks_left -= 1
+	if pack_picks_left <= 0:
+		pack_sample_cards.clear()
+		phase = "shop"
+	save_run()
+	return res
+
 func pick_pack_choice(idx: int) -> Dictionary:
 	if idx < 0 or idx >= pack_choices.size() or pack_picks_left <= 0:
 		return {"ok": false, "msg": "Cannot pick."}
@@ -1529,6 +1745,7 @@ func pick_pack_choice(idx: int) -> Dictionary:
 	ch["picked"] = true
 	pack_picks_left -= 1
 	if pack_picks_left <= 0:
+		pack_sample_cards.clear()
 		phase = "shop"
 	save_run()
 	return {"ok": true, "msg": msg}
@@ -1537,6 +1754,7 @@ func skip_pack() -> void:
 	for ji in range(jokers.size()):
 		if get_effective_joker_id(ji) == "red_card":
 			jokers[ji]["state"]["mult"] = int(jokers[ji]["state"].get("mult", 0)) + 3
+	pack_sample_cards.clear()
 	phase = "shop"
 	save_run()
 
@@ -1563,21 +1781,22 @@ func use_consumable(idx: int, selected_board_indices: Array) -> Dictionary:
 		save_run()
 	return res
 
-func _apply_consumable_effect(cid: String, sel_indices: Array) -> Dictionary:
+func _apply_consumable_effect(cid: String, sel_indices: Array, target_pool: Array = []) -> Dictionary:
 	var cdef := GameData.get_consumable(cid)
 	if cdef.is_empty():
 		return {"ok": false, "msg": "Unknown consumable."}
 
+	var pool: Array = target_pool if not target_pool.is_empty() else board
 	var ctype := str(cdef.get("type", ""))
 	var min_sel := int(cdef.get("min_sel", 0))
 	var max_sel := int(cdef.get("max_sel", 0))
 	if min_sel > 0 and (sel_indices.size() < min_sel or sel_indices.size() > max_sel):
-		return {"ok": false, "msg": "Select %d to %d board cards first!" % [min_sel, max_sel]}
+		return {"ok": false, "msg": "Select %d to %d cards first!" % [min_sel, max_sel]}
 
 	var sel_cards: Array[CardModel] = []
 	for bi in sel_indices:
-		if bi >= 0 and bi < board.size():
-			sel_cards.append(board[bi])
+		if bi >= 0 and bi < pool.size():
+			sel_cards.append(pool[bi])
 
 	if ctype == "planet":
 		var hid := str(cdef["hand_id"])
@@ -1796,12 +2015,46 @@ func _apply_consumable_effect(cid: String, sel_indices: Array) -> Dictionary:
 			if not add_joker(lid):
 				return {"ok": false, "msg": "Joker slots full!"}
 			return {"ok": true, "msg": "Summoned %s!" % GameData.get_joker(lid)["name"]}
+		"alchemist":
+			sel_cards[0].bonus_chips += 25
+			return {"ok": true, "msg": "+25 Bonus Chips added!"}
+		"mirror":
+			var mc := sel_cards[0].clone(_next_uid)
+			_next_uid += 1
+			full_deck.append(mc)
+			if phase == "playing":
+				board.append(mc)
+			_notify_card_added()
+			return {"ok": true, "msg": "Cloned %s into deck!" % mc.short_name()}
+		"jester_tarot":
+			var rar_j := "Uncommon" if rng.randf() < 0.35 else "Common"
+			var jid := _pick_joker_by_rarity(rar_j)
+			var added := add_joker(jid)
+			money += 3
+			total_money_earned += 3
+			if added:
+				return {"ok": true, "msg": "Jester: +%s & +$3!" % GameData.get_joker(jid)["name"]}
+			return {"ok": true, "msg": "Jester: +$3 (Joker slots full)"}
+		"incantation":
+			if not full_deck.is_empty():
+				var kill_c: CardModel = pool[rng.randi() % pool.size()] if not pool.is_empty() else full_deck[rng.randi() % full_deck.size()]
+				_destroy_board_cards([kill_c])
+			var enhs := ["bonus", "mult", "wild", "glass", "steel", "gold", "lucky"]
+			for _i in range(3):
+				var nc := _make_card((rng.randi() % 3) + 1, rng.randi() % 3, rng.randi() % 3, rng.randi() % 3)
+				nc.enhancement = enhs[rng.randi() % enhs.size()]
+				full_deck.append(nc)
+				if phase == "playing":
+					board.append(nc)
+				_notify_card_added()
+			return {"ok": true, "msg": "Added 3 Enhanced Set cards!"}
 
 	return {"ok": false, "msg": "Consumable failed."}
 
 func _destroy_board_cards(cards: Array) -> void:
 	for c in cards:
 		board.erase(c)
+		pack_sample_cards.erase(c)
 		full_deck.erase(c)
 		for ji in range(jokers.size()):
 			if get_effective_joker_id(ji) == "canio":
@@ -1820,15 +2073,26 @@ func sell_joker(idx: int) -> Dictionary:
 		return {"ok": false, "msg": "Invalid Joker."}
 	if bool(jokers[idx].get("eternal", false)):
 		return {"ok": false, "msg": "Eternal Jokers cannot be sold!"}
-	var val := get_joker_sell_value(jokers[idx])
+	var sold_j := jokers[idx]
+	var val := get_joker_sell_value(sold_j)
 	money += val
 	total_money_earned += val
 	jokers.remove_at(idx)
 	sold_joker_this_blind = true
+	var extra_msg := ""
+	if str(sold_j["id"]) == "invisible_joker" and int(sold_j["state"].get("rounds", 0)) >= 2 and not jokers.is_empty():
+		var src := jokers[rng.randi() % jokers.size()].duplicate(true)
+		if str(src.get("edition", "none")) == "negative":
+			src["edition"] = "none"
+		jokers.append(src)
+		extra_msg = " & Cloned %s!" % GameData.get_joker(str(src["id"]))["name"]
+	for ji in range(jokers.size()):
+		if get_effective_joker_id(ji) == "campfire":
+			jokers[ji]["state"]["xmult"] = float(jokers[ji]["state"].get("xmult", 1.0)) + 0.25
 	if phase == "playing":
 		_refresh_board_debuffs()
 	save_run()
-	return {"ok": true, "val": val}
+	return {"ok": true, "val": val, "msg": "Sold for $%d%s" % [val, extra_msg]}
 
 func sell_consumable(idx: int) -> Dictionary:
 	if idx < 0 or idx >= consumables.size():
@@ -1837,6 +2101,9 @@ func sell_consumable(idx: int) -> Dictionary:
 	money += val
 	total_money_earned += val
 	consumables.remove_at(idx)
+	for ji in range(jokers.size()):
+		if get_effective_joker_id(ji) == "campfire":
+			jokers[ji]["state"]["xmult"] = float(jokers[ji]["state"].get("xmult", 1.0)) + 0.25
 	save_run()
 	return {"ok": true, "val": val}
 
@@ -1963,6 +2230,7 @@ func save_run() -> void:
 		"small_tag_id": small_tag_id,
 		"big_tag_id": big_tag_id,
 		"shop_items": shop_items,
+		"locked_shop_item": locked_shop_item,
 		"shop_voucher_id": shop_voucher_id,
 		"shop_packs": shop_packs,
 		"reroll_cost": reroll_cost,
@@ -2053,6 +2321,7 @@ func load_run() -> bool:
 	big_tag_id = str(d.get("big_tag_id", "charm"))
 	shop_items.clear()
 	for si in d.get("shop_items", []): shop_items.append(si)
+	locked_shop_item = d.get("locked_shop_item", {})
 	shop_voucher_id = str(d.get("shop_voucher_id", ""))
 	shop_packs.clear()
 	for sp in d.get("shop_packs", []): shop_packs.append(sp)
@@ -2069,8 +2338,33 @@ static func load_profile() -> Dictionary:
 			var p = JSON.parse_string(f.get_as_text())
 			f.close()
 			if typeof(p) == TYPE_DICTIONARY:
+				if not p.has("deck_wins"):
+					p["deck_wins"] = {}
 				return p
-	return {"wins": {}, "best_score": 0.0, "best_ante": 1}
+	return {"deck_wins": {}, "best_score": 0.0, "best_ante": 1}
+
+static func record_deck_stake_win(prof: Dictionary, p_deck_id: String, p_stake_idx: int) -> void:
+	var dw: Dictionary = prof.get("deck_wins", {})
+	var arr: Array = dw.get(p_deck_id, [])
+	var sid := str(GameData.get_stake_def(p_stake_idx)["id"])
+	if not arr.has(sid):
+		arr.append(sid)
+		dw[p_deck_id] = arr
+		prof["deck_wins"] = dw
+
+static func is_deck_stake_won(prof: Dictionary, p_deck_id: String, p_stake_idx: int) -> bool:
+	var dw: Dictionary = prof.get("deck_wins", {})
+	var arr: Array = dw.get(p_deck_id, [])
+	var sid := str(GameData.get_stake_def(p_stake_idx)["id"])
+	return arr.has(sid) or arr.has(p_stake_idx)
+
+static func get_total_deck_stake_wins(prof: Dictionary) -> int:
+	var dw: Dictionary = prof.get("deck_wins", {})
+	var tot := 0
+	for k in dw.keys():
+		var arr: Array = dw[k]
+		tot += arr.size()
+	return tot
 
 static func save_profile(prof: Dictionary) -> void:
 	var f := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)

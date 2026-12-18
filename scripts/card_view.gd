@@ -8,10 +8,14 @@ var payload: Variant = null
 var deck_id_style: String = "red"
 var deck_back_color: Color = Color(0.84, 0.22, 0.24)
 var deck_accent_color: Color = Color(1.0, 0.48, 0.42)
+var deck_stake_sticker: int = -1
+var deck_wins_badge: String = ""
 var colorblind_mode: bool = false
 var selected: bool = false
 var hint_glow: bool = false
 var disabled_mark: bool = false
+var locked_badge: bool = false
+var compat_badge: String = "" # "COMPAT" or "INCOMP"
 var price_tag: int = -1
 var sub_badge: String = ""
 
@@ -38,12 +42,14 @@ func setup_playing(card: CardModel, back_col: Color = Color(0.84, 0.22, 0.24), a
 	material = Shaders.make_edition_material(_edition, _bob_phase)
 	queue_redraw()
 
-func setup_deck_back(deck_def: Dictionary, card_size: Vector2 = Vector2(96, 134)) -> void:
+func setup_deck_back(deck_def: Dictionary, card_size: Vector2 = Vector2(96, 134), highest_stake: int = -1, wins_badge: String = "") -> void:
 	mode = "deck_back"
 	payload = deck_def
 	deck_id_style = str(deck_def.get("id", "red"))
 	deck_back_color = deck_def.get("color", Color(0.84, 0.22, 0.24))
 	deck_accent_color = deck_def.get("accent", Color(1.0, 0.48, 0.42))
+	deck_stake_sticker = highest_stake
+	deck_wins_badge = wins_badge
 	custom_minimum_size = card_size
 	size = card_size
 	pivot_offset = card_size * 0.5
@@ -142,6 +148,8 @@ func _draw() -> void:
 		draw_rect(rect.grow(2.0), Color(1.0, 0.84, 0.22), false, 3.5)
 	elif hint_glow:
 		draw_rect(rect.grow(2.0), Color(0.28, 0.94, 0.62), false, 3.5)
+	elif locked_badge:
+		draw_rect(rect.grow(2.0), Color(0.32, 0.90, 1.0), false, 3.0)
 
 	if disabled_mark:
 		draw_rect(rect, Color(0.1, 0.05, 0.05, 0.55))
@@ -149,6 +157,30 @@ func _draw() -> void:
 		draw_line(Vector2(rect.end.x - 8, rect.position.y + 8), Vector2(rect.position.x + 8, rect.end.y - 8), Color(0.95, 0.22, 0.22), 3.5)
 
 	var font := ThemeDB.fallback_font
+	if mode == "deck_back":
+		if deck_stake_sticker >= 0:
+			var scol: Color = GameData.get_stake_def(deck_stake_sticker)["color"]
+			var sp := Vector2(size.x - 14, 14)
+			draw_circle(sp, 9.0, scol)
+			draw_arc(sp, 9.0, 0.0, TAU, 16, UITheme.COL_GOLD, 2.0)
+		if deck_wins_badge != "":
+			var w_rect := Rect2(4, size.y - 20, 36, 16)
+			draw_rect(w_rect, Color(0.06, 0.08, 0.12, 0.88))
+			draw_string(font, Vector2(w_rect.position.x, w_rect.position.y + 12), deck_wins_badge, HORIZONTAL_ALIGNMENT_CENTER, w_rect.size.x, 10, UITheme.COL_GOLD)
+
+	if compat_badge != "":
+		var is_c := (compat_badge == "COMPAT")
+		var ccol := Color(0.20, 0.78, 0.42) if is_c else Color(0.92, 0.28, 0.30)
+		var c_rect := Rect2(4, 22 if sub_badge != "" else 4, size.x - 8, 15)
+		draw_rect(c_rect, Color(0.06, 0.08, 0.12, 0.90))
+		draw_rect(c_rect, ccol, false, 1.4)
+		draw_string(font, Vector2(c_rect.position.x, c_rect.position.y + 12), compat_badge, HORIZONTAL_ALIGNMENT_CENTER, c_rect.size.x, 9, ccol)
+
+	if locked_badge:
+		var l_rect := Rect2(4, size.y - 18, size.x - 8, 15)
+		draw_rect(l_rect, Color(0.08, 0.22, 0.30, 0.94))
+		draw_string(font, Vector2(l_rect.position.x, l_rect.position.y + 12), "LOCKED", HORIZONTAL_ALIGNMENT_CENTER, l_rect.size.x, 9, Color(0.45, 0.94, 1.0))
+
 	if sub_badge != "":
 		var b_rect := Rect2(4, 4, size.x - 8, 18)
 		draw_rect(b_rect, Color(0.06, 0.08, 0.12, 0.82))
@@ -166,15 +198,21 @@ static func _compute_joker_live_badge(j: Dictionary) -> String:
 	if bool(j.get("perishable", false)):
 		return "%d rd" % int(j.get("perishable_left", 0))
 	match jid:
-		"green_joker", "red_card", "flash_card":
-			var m := int(st.get("mult", 0))
+		"green_joker", "red_card", "flash_card", "popcorn":
+			var m := int(st.get("mult", 20 if jid == "popcorn" else 0))
 			return "+%dM" % m if m > 0 else ""
 		"wee_joker", "runner":
 			var c := int(st.get("chips", 0))
 			return "+%dC" % c if c > 0 else ""
-		"constellation", "hologram", "lucky_cat", "glass_joker", "vampire", "canio", "yorick":
-			var xm := float(st.get("xmult", 1.0))
+		"constellation", "hologram", "lucky_cat", "glass_joker", "vampire", "canio", "yorick", "ramen", "campfire", "fortuna":
+			var xm := float(st.get("xmult", 2.0 if jid == "ramen" else 1.0))
 			return "X%.2f" % xm if xm > 1.0 else ""
+		"loyalty_card":
+			var rem := int(st.get("rem", 5))
+			return "X4!" if rem <= 1 else "%d left" % rem
+		"invisible_joker":
+			var rd := int(st.get("rounds", 0))
+			return "READY!" if rd >= 2 else "%d/2 rd" % rd
 		"rocket":
 			return "$%d" % int(st.get("payout", 1))
 	return ""

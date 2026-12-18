@@ -20,7 +20,7 @@ func _init() -> void:
 	add_child(center)
 
 	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(960, 580)
+	_panel.custom_minimum_size = Vector2(980, 590)
 	_panel.add_theme_stylebox_override("panel", UITheme.panel_box(UITheme.COL_PANEL_DARK, UITheme.COL_PANEL_BORDER, 16, 3, 18))
 	center.add_child(_panel)
 
@@ -38,7 +38,7 @@ func close_modal() -> void:
 
 func _add_header(title: String) -> void:
 	var hbox := HBoxContainer.new()
-	var lbl := UITheme.make_label(title, 26, UITheme.COL_GOLD)
+	var lbl := UITheme.make_label(title, 24, UITheme.COL_GOLD)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(lbl)
 
@@ -49,6 +49,16 @@ func _add_header(title: String) -> void:
 	close_btn.pressed.connect(close_modal)
 	hbox.add_child(close_btn)
 	_body.add_child(hbox)
+
+static func _style_touch_scroll(sc: ScrollContainer) -> void:
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.scroll_deadzone = 12
+	var vsb := sc.get_v_scroll_bar()
+	if vsb:
+		vsb.custom_minimum_size = Vector2(18, 0)
+
+static func _pass_mouse(ctrl: Control) -> void:
+	ctrl.mouse_filter = Control.MOUSE_FILTER_PASS
 
 # =============================================================================
 # RUN INFO MODAL
@@ -63,12 +73,13 @@ func show_run_info(run: RunState) -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(tabs)
 
-	# Tab 1: Set Hands
 	var hands_scroll := ScrollContainer.new()
 	hands_scroll.name = "Set Hands"
+	_style_touch_scroll(hands_scroll)
 	var hands_list := VBoxContainer.new()
 	hands_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hands_list.add_theme_constant_override("separation", 6)
+	_pass_mouse(hands_list)
 	hands_scroll.add_child(hands_list)
 	tabs.add_child(hands_scroll)
 
@@ -82,8 +93,10 @@ func show_run_info(run: RunState) -> void:
 		var mult := int(h["base_mult"]) + (lvl - 1) * int(h["lvl_mult"])
 
 		var row_pc := PanelContainer.new()
+		_pass_mouse(row_pc)
 		row_pc.add_theme_stylebox_override("panel", UITheme.panel_box(UITheme.COL_PANEL_MID, UITheme.COL_PANEL_BORDER, 8, 1, 8))
 		var row := HBoxContainer.new()
+		_pass_mouse(row)
 		row.add_theme_constant_override("separation", 12)
 		row_pc.add_child(row)
 
@@ -92,6 +105,7 @@ func show_run_info(run: RunState) -> void:
 		row.add_child(l_lvl)
 
 		var v_name := VBoxContainer.new()
+		_pass_mouse(v_name)
 		v_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v_name.add_child(UITheme.make_label(str(h["name"]), 18, UITheme.COL_TEXT))
 		v_name.add_child(UITheme.make_label(str(h["desc"]), 13, UITheme.COL_MUTED))
@@ -106,13 +120,14 @@ func show_run_info(run: RunState) -> void:
 		row.add_child(l_plays)
 		hands_list.add_child(row_pc)
 
-	# Tab 2: Blinds
 	var blinds_box := VBoxContainer.new()
 	blinds_box.name = "Blinds"
 	blinds_box.add_theme_constant_override("separation", 12)
 	tabs.add_child(blinds_box)
 
 	var base := GameData.get_ante_base_score(run.ante, run.stake_idx) * (2 if run.deck_id == "plasma" else 1)
+	if run.deck_id == "gilded":
+		base = int(round(float(base) * 1.15 / 10.0) * 10.0)
 	var bdef := GameData.get_boss(run.current_boss_id)
 	var blind_rows := [
 		["Small Blind", base, "Base Blind"],
@@ -133,10 +148,11 @@ func show_run_info(run: RunState) -> void:
 		hb.add_child(UITheme.make_label("Target: %s" % UITheme.format_num(blind_rows[i][1]), 20, UITheme.COL_MULT, HORIZONTAL_ALIGNMENT_RIGHT))
 		blinds_box.add_child(pc)
 
-	# Tab 3: Vouchers
 	var v_scroll := ScrollContainer.new()
 	v_scroll.name = "Vouchers (%d)" % run.vouchers.size()
+	_style_touch_scroll(v_scroll)
 	var v_grid := VBoxContainer.new()
+	_pass_mouse(v_grid)
 	v_grid.add_theme_constant_override("separation", 6)
 	v_scroll.add_child(v_grid)
 	tabs.add_child(v_scroll)
@@ -174,10 +190,12 @@ func show_deck_viewer(run: RunState, colorblind: bool) -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_style_touch_scroll(scroll)
 	_body.add_child(scroll)
 
 	var grid := GridContainer.new()
 	grid.columns = 9
+	_pass_mouse(grid)
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	scroll.add_child(grid)
@@ -185,17 +203,20 @@ func show_deck_viewer(run: RunState, colorblind: bool) -> void:
 	var ddef := GameData.get_deck(run.deck_id)
 	for c in run.full_deck:
 		var cv := CardView.new()
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cv.setup_playing(c, ddef["color"], ddef["accent"], Vector2(88, 120), run.deck_id, colorblind)
 		grid.add_child(cv)
 
 # =============================================================================
-# COLLECTION MODAL
+# COLLECTION MODAL (Touch-scrollable + Mini CardView Previews)
 # =============================================================================
 
 func show_collection(profile: Dictionary) -> void:
 	_clear_body()
 	visible = true
-	_add_header("COLLECTION  (Best Ante: %d | Best Score: %s)" % [int(profile.get("best_ante", 1)), UITheme.format_num(float(profile.get("best_score", 0.0)))])
+	_add_header("COLLECTION  (%d Jokers | %d Tarots | %d Planets | %d Spectrals | %d Vouchers)" % [
+		GameData.JOKERS.size(), GameData.TAROTS.size(), GameData.PLANETS.size(), GameData.SPECTRALS.size(), GameData.VOUCHERS.size()
+	])
 
 	var tabs := TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -211,30 +232,114 @@ func show_collection(profile: Dictionary) -> void:
 	for cat in cats:
 		var sc := ScrollContainer.new()
 		sc.name = cat[0]
-		var vb := VBoxContainer.new()
-		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vb.add_theme_constant_override("separation", 6)
-		sc.add_child(vb)
+		_style_touch_scroll(sc)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		_pass_mouse(grid)
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 8)
+		sc.add_child(grid)
 		tabs.add_child(sc)
 
+		var kind := str(cat[2])
 		for item in cat[1]:
 			var pc := PanelContainer.new()
+			_pass_mouse(pc)
+			pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			pc.add_theme_stylebox_override("panel", UITheme.panel_box(UITheme.COL_PANEL_MID, UITheme.COL_PANEL_BORDER, 8, 1, 8))
 			var hb := HBoxContainer.new()
+			_pass_mouse(hb)
 			hb.add_theme_constant_override("separation", 10)
 			pc.add_child(hb)
 
-			var title := UITheme.make_label(str(item["name"]), 17, UITheme.COL_GOLD)
-			title.custom_minimum_size = Vector2(200, 0)
-			hb.add_child(title)
+			var mini := CardView.new()
+			mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			if kind == "joker":
+				mini.setup_joker({"id": item["id"], "edition": "none"}, false, Vector2(56, 76))
+			elif kind == "consumable":
+				mini.setup_consumable({"id": item["id"], "edition": "none"}, Vector2(56, 76))
+			else:
+				mini.setup_voucher(item, -1, Vector2(56, 76))
+			hb.add_child(mini)
+
+			var vb := VBoxContainer.new()
+			_pass_mouse(vb)
+			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			vb.add_theme_constant_override("separation", 2)
+			hb.add_child(vb)
+
+			var title := UITheme.make_label(str(item["name"]), 16, UITheme.COL_GOLD)
+			title.mouse_filter = Control.MOUSE_FILTER_PASS
+			vb.add_child(title)
 
 			var rtl := RichTextLabel.new()
+			rtl.mouse_filter = Control.MOUSE_FILTER_PASS
 			rtl.bbcode_enabled = true
 			rtl.fit_content = true
 			rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			rtl.text = UITheme.highlight_desc(str(item["desc"]))
-			hb.add_child(rtl)
-			vb.add_child(pc)
+			vb.add_child(rtl)
+			grid.add_child(pc)
+
+# =============================================================================
+# DECK x STAKE WINS MATRIX MODAL
+# =============================================================================
+
+func show_wins_matrix(profile: Dictionary) -> void:
+	_clear_body()
+	visible = true
+	var tot := RunState.get_total_deck_stake_wins(profile)
+	var max_tot := GameData.DECKS.size() * GameData.STAKES.size()
+	_add_header("DECK & STAKE VICTORIES  (%d / %d)" % [tot, max_tot])
+
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_style_touch_scroll(sc)
+	_body.add_child(sc)
+
+	var vb := VBoxContainer.new()
+	_pass_mouse(vb)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 6)
+	sc.add_child(vb)
+
+	# Header Row
+	var hdr := HBoxContainer.new()
+	_pass_mouse(hdr)
+	hdr.add_theme_constant_override("separation", 6)
+	var d_hdr := UITheme.make_label("DECK", 14, UITheme.COL_MUTED)
+	d_hdr.custom_minimum_size = Vector2(180, 0)
+	hdr.add_child(d_hdr)
+	for st in GameData.STAKES:
+		var sl := UITheme.make_label(str(st["name"]).replace(" Stake", ""), 13, st["color"], HORIZONTAL_ALIGNMENT_CENTER)
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr.add_child(sl)
+	vb.add_child(hdr)
+
+	for dd in GameData.DECKS:
+		var did := str(dd["id"])
+		var row := HBoxContainer.new()
+		_pass_mouse(row)
+		row.add_theme_constant_override("separation", 6)
+		var dl := UITheme.make_label(str(dd["name"]), 15, dd["accent"])
+		dl.custom_minimum_size = Vector2(180, 32)
+		row.add_child(dl)
+
+		for si in range(GameData.STAKES.size()):
+			var st: Dictionary = GameData.STAKES[si]
+			var won := RunState.is_deck_stake_won(profile, did, si)
+			var cell := PanelContainer.new()
+			_pass_mouse(cell)
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var bg: Color = st["color"].darkened(0.20) if won else Color(0.08, 0.10, 0.14, 0.85)
+			var brd: Color = UITheme.COL_GOLD if won else Color(0.22, 0.26, 0.32, 0.65)
+			cell.add_theme_stylebox_override("panel", UITheme.panel_box(bg, brd, 6, 2 if won else 1, 2))
+			var txt_col := Color(0.08, 0.10, 0.12) if (won and str(st["id"]) in ["white", "gold"]) else (Color.WHITE if won else Color(0.35, 0.40, 0.46))
+			var cl := UITheme.make_label("WIN" if won else "-", 13, txt_col, HORIZONTAL_ALIGNMENT_CENTER, 0 if (won and str(st["id"]) in ["white", "gold"]) else 2)
+			cell.add_child(cl)
+			row.add_child(cell)
+		vb.add_child(row)
 
 # =============================================================================
 # SETTINGS MODAL
@@ -249,7 +354,6 @@ func show_settings(sfx: SfxEngine, settings: Dictionary, on_change: Callable) ->
 	vb.add_theme_constant_override("separation", 14)
 	_body.add_child(vb)
 
-	# Game Speed
 	var sp_row := HBoxContainer.new()
 	sp_row.add_child(UITheme.make_label("Game Speed:", 20, UITheme.COL_TEXT))
 	for spd in [1, 2, 4]:

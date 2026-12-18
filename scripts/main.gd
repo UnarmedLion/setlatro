@@ -29,6 +29,7 @@ var _title_deck_desc: Label
 var _title_stake_lbl: Label
 var _title_stake_desc: Label
 var _title_cont_btn: Button
+var _title_wins_btn: Button
 
 # Sidebar HUD
 var _hud_blind_name: Label
@@ -51,6 +52,7 @@ var _joker_lbl: Label
 var _joker_row: HBoxContainer
 var _cons_lbl: Label
 var _cons_row: HBoxContainer
+var _tags_row: HBoxContainer
 var _inspect_bar: PanelContainer
 var _inspect_rtl: RichTextLabel
 var _inspect_btns: HBoxContainer
@@ -59,6 +61,9 @@ var _inspect_btns: HBoxContainer
 var _stage: Control
 var _board_views: Array[CardView] = []
 var _joker_views: Array[CardView] = []
+var _pack_sample_views: Array[CardView] = []
+var _pack_selected_sample: Array[int] = []
+var _shop_reroll_btn: Button = null
 var _selected_indices: Array[int] = []
 var _hint_indices: Array[int] = []
 var _sort_modes: Array[String] = ["color", "shape", "count", "shading"]
@@ -194,7 +199,7 @@ func _build_title_ui() -> void:
 	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_box.add_theme_constant_override("separation", 2)
 	var t_lbl := UITheme.make_label("SETLATRO", 58, UITheme.COL_GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5)
-	var sub_lbl := UITheme.make_label("ROGUELIKE SET DECKBUILDER", 18, UITheme.COL_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	var sub_lbl := UITheme.make_label("ROGUELIKE SET DECKBUILDER  -  %d JOKERS  |  %d DECKS  |  %d STAKES" % [GameData.JOKERS.size(), GameData.DECKS.size(), GameData.STAKES.size()], 15, UITheme.COL_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	title_box.add_child(t_lbl)
 	title_box.add_child(sub_lbl)
 	logo_row.add_child(title_box)
@@ -320,18 +325,28 @@ func _build_title_ui() -> void:
 
 	var b_col := Button.new()
 	b_col.text = "COLLECTION"
-	b_col.custom_minimum_size = Vector2(160, 56)
-	UITheme.style_button(b_col, UITheme.COL_ORANGE, 18)
+	b_col.custom_minimum_size = Vector2(150, 56)
+	UITheme.style_button(b_col, UITheme.COL_ORANGE, 17)
 	b_col.pressed.connect(func():
 		sfx.play("click")
 		modals.show_collection(profile)
 	)
 	btn_row.add_child(b_col)
 
+	_title_wins_btn = Button.new()
+	_title_wins_btn.text = "WINS 0/%d" % (GameData.DECKS.size() * GameData.STAKES.size())
+	_title_wins_btn.custom_minimum_size = Vector2(145, 56)
+	UITheme.style_button(_title_wins_btn, UITheme.COL_PURPLE, 17)
+	_title_wins_btn.pressed.connect(func():
+		sfx.play("click")
+		modals.show_wins_matrix(profile)
+	)
+	btn_row.add_child(_title_wins_btn)
+
 	var b_opt := Button.new()
 	b_opt.text = "OPTIONS"
-	b_opt.custom_minimum_size = Vector2(140, 56)
-	UITheme.style_button(b_opt, UITheme.COL_PANEL_MID, 18)
+	b_opt.custom_minimum_size = Vector2(130, 56)
+	UITheme.style_button(b_opt, UITheme.COL_PANEL_MID, 17)
 	b_opt.pressed.connect(func():
 		sfx.play("click")
 		modals.show_settings(sfx, settings, _apply_settings)
@@ -343,15 +358,24 @@ func _show_title() -> void:
 	_title_layer.visible = true
 	_game_layer.visible = false
 	_title_cont_btn.visible = run.has_saved_run()
+	if _title_wins_btn:
+		var tot := RunState.get_total_deck_stake_wins(profile)
+		_title_wins_btn.text = "WINS %d/%d" % [tot, GameData.DECKS.size() * GameData.STAKES.size()]
 	_refresh_title_selectors()
 
 func _refresh_title_selectors() -> void:
 	var ddef: Dictionary = GameData.DECKS[_sel_deck_idx]
-	_title_deck_view.setup_deck_back(ddef, Vector2(84, 118))
-	_title_deck_name.text = str(ddef["name"])
+	var did := str(ddef["id"])
+	var dw: Dictionary = profile.get("deck_wins", {})
+	var best_st := GameData.get_highest_beaten_stake(dw, did)
+	var w_cnt: int = dw.get(did, []).size()
+	var w_badge := "%d/8" % w_cnt if w_cnt > 0 else ""
+	_title_deck_view.setup_deck_back(ddef, Vector2(84, 118), best_st, w_badge)
+	_title_deck_name.text = "%s (%d/8)" % [str(ddef["name"]), w_cnt]
 	_title_deck_desc.text = str(ddef["desc"])
 	var sdef: Dictionary = GameData.STAKES[_sel_stake_idx]
-	_title_stake_lbl.text = str(sdef["name"])
+	var won_tag := "  [WON!]" if RunState.is_deck_stake_won(profile, did, _sel_stake_idx) else ""
+	_title_stake_lbl.text = str(sdef["name"]) + won_tag
 	_title_stake_lbl.label_settings.font_color = sdef["color"]
 	_title_stake_desc.text = str(sdef["desc"])
 
@@ -555,6 +579,12 @@ func _build_game_ui() -> void:
 	c_vb.add_child(_cons_lbl)
 	c_vb.add_child(_cons_row)
 
+	# Active Skip Tags Strip
+	_tags_row = HBoxContainer.new()
+	_tags_row.visible = false
+	_tags_row.add_theme_constant_override("separation", 6)
+	right_vb.add_child(_tags_row)
+
 	# Inline Inspect Bar
 	_inspect_bar = PanelContainer.new()
 	_inspect_bar.visible = false
@@ -627,10 +657,15 @@ func _refresh_hud() -> void:
 
 	_hud_hands.text = str(run.hands_left)
 	_hud_discards.text = str(run.discards_left)
-	_hud_money.text = "$%d" % run.money
-	_hud_ante.text = "%d/8" % run.ante
+	_hud_money.text = "$%d" % run.money if run.money >= 0 else "-$%d" % absi(run.money)
+	_hud_money.label_settings.font_color = UITheme.COL_GOLD if run.money >= 0 else UITheme.COL_MULT
+	_hud_ante.text = "%d/8" % run.ante if not run.endless_mode else "E-%d" % run.ante
 	_hud_round.text = str(run.round_num)
 	_hud_deck_btn.text = "Deck (%d)" % run.draw_pile.size()
+	if run.phase == "shop" and is_instance_valid(_shop_reroll_btn):
+		var rr_c := 0 if run.free_rerolls_left > 0 else run.reroll_cost
+		_shop_reroll_btn.text = "Reroll ($%d)" % rr_c
+		_shop_reroll_btn.disabled = not run.can_afford(rr_c)
 	_refresh_live_hand_preview()
 
 func _refresh_live_hand_preview() -> void:
@@ -659,6 +694,9 @@ func _refresh_top_tray() -> void:
 	for i in range(run.jokers.size()):
 		var j := run.jokers[i]
 		var cv := CardView.new()
+		if str(j["id"]) in ["blueprint", "brainstorm"]:
+			var st := run.get_copy_target_status(i)
+			cv.compat_badge = "COMPAT" if bool(st.get("compatible", false)) else "INCOMP"
 		cv.setup_joker(j, not run.is_joker_active(i), Vector2(82, 110))
 		var idx := i
 		cv.card_pressed.connect(func(_v): _inspect_joker(idx))
@@ -674,14 +712,32 @@ func _refresh_top_tray() -> void:
 		cv.card_pressed.connect(func(_v): _inspect_consumable(idx))
 		_cons_row.add_child(cv)
 
+	if _tags_row:
+		for c in _tags_row.get_children(): c.queue_free()
+		_tags_row.visible = not run.active_tags.is_empty()
+		if _tags_row.visible:
+			_tags_row.add_child(UITheme.make_label("ACTIVE TAGS:", 12, UITheme.COL_MUTED))
+			for tid in run.active_tags:
+				var tg := GameData.get_tag(tid)
+				var tcol: Color = tg.get("color", UITheme.COL_GOLD)
+				var tpc := PanelContainer.new()
+				tpc.add_theme_stylebox_override("panel", UITheme.panel_box(tcol.darkened(0.55), tcol, 6, 1, 4))
+				tpc.add_child(UITheme.make_label(str(tg.get("name", tid)), 12, tcol.lightened(0.25)))
+				_tags_row.add_child(tpc)
+
 func _show_inspect(bbcode: String, buttons: Array) -> void:
 	_inspect_bar.visible = true
 	_inspect_rtl.text = bbcode
 	for c in _inspect_btns.get_children(): c.queue_free()
 	for b_def in buttons:
+		if b_def.has("spacer"):
+			var gap := Control.new()
+			gap.custom_minimum_size = Vector2(int(b_def["spacer"]), 1)
+			_inspect_btns.add_child(gap)
+			continue
 		var b := Button.new()
 		b.text = str(b_def["label"])
-		b.custom_minimum_size = Vector2(88, 36)
+		b.custom_minimum_size = Vector2(int(b_def.get("w", 88)), 36)
 		UITheme.style_button(b, b_def["color"], 14)
 		b.pressed.connect(b_def["cb"])
 		_inspect_btns.add_child(b)
@@ -702,7 +758,10 @@ func _inspect_joker(idx: int) -> void:
 	if bool(j.get("perishable", false)): tags.append("Perishable (%d rd)" % int(j.get("perishable_left", 0)))
 	if bool(j.get("rental", false)): tags.append("Rental")
 	var tag_str := (" [" + ", ".join(tags) + "]") if not tags.is_empty() else ""
-	var txt := "[b][color=#ffd43b]%s[/color][/b]%s — %s" % [jdef["name"], tag_str, UITheme.highlight_desc(str(jdef["desc"]))]
+	var compat_str := ""
+	if str(j["id"]) in ["blueprint", "brainstorm"]:
+		compat_str = str(run.get_copy_target_status(idx).get("bbcode", ""))
+	var txt := "[b][color=#ffd43b]%s[/color][/b]%s — %s%s" % [jdef["name"], tag_str, UITheme.highlight_desc(str(jdef["desc"])), compat_str]
 
 	var btns: Array = []
 	if idx > 0:
@@ -710,35 +769,50 @@ func _inspect_joker(idx: int) -> void:
 			run.move_joker(idx, -1)
 			_refresh_top_tray()
 			_inspect_joker(idx - 1)
-		btns.append({"label": "<", "color": UITheme.COL_PANEL_MID, "cb": cb_left})
+		btns.append({"label": "<", "w": 42, "color": UITheme.COL_PANEL_MID, "cb": cb_left})
 	if idx < run.jokers.size() - 1:
 		var cb_right := func():
 			run.move_joker(idx, 1)
 			_refresh_top_tray()
 			_inspect_joker(idx + 1)
-		btns.append({"label": ">", "color": UITheme.COL_PANEL_MID, "cb": cb_right})
+		btns.append({"label": ">", "w": 42, "color": UITheme.COL_PANEL_MID, "cb": cb_right})
 	if not bool(j.get("eternal", false)):
+		if not btns.is_empty():
+			btns.append({"spacer": 54})
 		var sv := run.get_joker_sell_value(j)
 		var cb_sell_j := func():
 			var res := run.sell_joker(idx)
 			if bool(res["ok"]):
 				sfx.play("coin")
 				_inspect_bar.visible = false
+				_show_toast(str(res.get("msg", "Sold!")))
 				_refresh_all()
 		btns.append({"label": "Sell $%d" % sv, "color": UITheme.COL_GOLD, "cb": cb_sell_j})
 	_show_inspect(txt, btns)
 
+func _fool_desc(cid: String, raw_desc: String) -> String:
+	var out := UITheme.highlight_desc(raw_desc)
+	if cid == "fool":
+		var last_n := "None yet" if run.last_consumable_id == "" else str(GameData.get_consumable(run.last_consumable_id).get("name", ""))
+		out += " [color=#ffd43b](Last used: %s)[/color]" % last_n
+	return out
+
 func _inspect_consumable(idx: int) -> void:
 	sfx.play("click")
 	var c := run.consumables[idx]
-	var cdef := GameData.get_consumable(str(c["id"]))
-	var txt := "[b][color=#b197fc]%s[/color][/b] — %s" % [cdef["name"], UITheme.highlight_desc(str(cdef["desc"]))]
+	var cid := str(c["id"])
+	var cdef := GameData.get_consumable(cid)
+	var txt := "[b][color=#b197fc]%s[/color][/b] — %s" % [cdef["name"], _fool_desc(cid, str(cdef["desc"]))]
 	var sv := run.get_consumable_sell_value(c)
 	var cb_use := func():
-		var res := run.use_consumable(idx, _selected_indices)
+		var target_pool_idx := _pack_selected_sample if run.phase == "pack" and not run.pack_sample_cards.is_empty() else _selected_indices
+		var res := run._apply_consumable_effect(cid, target_pool_idx, run.pack_sample_cards if (run.phase == "pack" and not run.pack_sample_cards.is_empty()) else [])
 		if bool(res["ok"]):
+			run.consumables.remove_at(idx)
+			run.save_run()
 			sfx.play("special", 1.0, 15)
 			_selected_indices.clear()
+			_pack_selected_sample.clear()
 			_inspect_bar.visible = false
 			_show_toast(str(res["msg"]))
 			_refresh_all()
@@ -753,6 +827,7 @@ func _inspect_consumable(idx: int) -> void:
 			_refresh_all()
 	var btns := [
 		{"label": "Use", "color": UITheme.COL_GREEN, "cb": cb_use},
+		{"spacer": 28},
 		{"label": "Sell $%d" % sv, "color": UITheme.COL_GOLD, "cb": cb_sell_c}
 	]
 	_show_inspect(txt, btns)
@@ -790,6 +865,8 @@ func _build_blind_select_stage() -> void:
 	vb.add_child(hb)
 
 	var base := GameData.get_ante_base_score(run.ante, run.stake_idx) * (2 if run.deck_id == "plasma" else 1)
+	if run.deck_id == "gilded":
+		base = int(round(float(base) * 1.15 / 10.0) * 10.0)
 	var bdef := GameData.get_boss(run.current_boss_id)
 	var infos := [
 		{"name": "Small Blind", "target": base, "desc": "Reward: $%d" % (0 if run.stake_idx >= 1 else 3), "tag": run.small_tag_id, "col": UITheme.COL_CHIPS},
@@ -837,10 +914,11 @@ func _build_blind_select_stage() -> void:
 
 			if i < 2:
 				var tg := GameData.get_tag(str(info["tag"]))
+				var tcol: Color = tg.get("color", UITheme.COL_PANEL_MID)
 				var b_skip := Button.new()
 				b_skip.text = "Skip: %s" % str(tg.get("name", "Tag"))
 				b_skip.custom_minimum_size = Vector2(0, 40)
-				UITheme.style_button(b_skip, UITheme.COL_PANEL_MID, 14)
+				UITheme.style_button(b_skip, tcol.darkened(0.18), 14)
 				b_skip.pressed.connect(func():
 					sfx.play("special")
 					var res := run.skip_blind()
@@ -1152,11 +1230,12 @@ func _build_shop_stage() -> void:
 	ctrl_vb.add_child(b_next)
 
 	var rr_cost := 0 if run.free_rerolls_left > 0 else run.reroll_cost
-	var b_rr := Button.new()
-	b_rr.text = "Reroll ($%d)" % rr_cost
-	b_rr.custom_minimum_size = Vector2(170, 48)
-	UITheme.style_button(b_rr, UITheme.COL_GREEN, 17)
-	b_rr.pressed.connect(func():
+	_shop_reroll_btn = Button.new()
+	_shop_reroll_btn.text = "Reroll ($%d)" % rr_cost
+	_shop_reroll_btn.custom_minimum_size = Vector2(170, 48)
+	_shop_reroll_btn.disabled = not run.can_afford(rr_cost)
+	UITheme.style_button(_shop_reroll_btn, UITheme.COL_GREEN, 17)
+	_shop_reroll_btn.pressed.connect(func():
 		var res := run.reroll_shop()
 		if bool(res["ok"]):
 			sfx.play("pack")
@@ -1165,7 +1244,7 @@ func _build_shop_stage() -> void:
 			sfx.play("nope")
 			_show_toast(str(res["msg"]))
 	)
-	ctrl_vb.add_child(b_rr)
+	ctrl_vb.add_child(_shop_reroll_btn)
 
 	var items_hb := HBoxContainer.new()
 	items_hb.add_theme_constant_override("separation", 12)
@@ -1179,6 +1258,7 @@ func _build_shop_stage() -> void:
 			items_hb.add_child(sold_lbl)
 			continue
 		var cv := CardView.new()
+		cv.locked_badge = bool(item.get("locked", false))
 		if item["kind"] == "joker":
 			cv.setup_joker(item, false, Vector2(92, 124), int(item["cost"]))
 		else:
@@ -1242,17 +1322,20 @@ func _inspect_shop_item(idx: int) -> void:
 	sfx.play("click")
 	var item := run.shop_items[idx]
 	var cost := int(item["cost"])
+	var is_locked := bool(item.get("locked", false))
 	var name_s := ""
 	var desc_s := ""
 	if item["kind"] == "joker":
 		var jdef := GameData.get_joker(str(item["id"]))
 		name_s = str(jdef["name"])
-		desc_s = str(jdef["desc"])
+		desc_s = UITheme.highlight_desc(str(jdef["desc"]))
 	else:
-		var cdef := GameData.get_consumable(str(item["id"]))
+		var cid := str(item["id"])
+		var cdef := GameData.get_consumable(cid)
 		name_s = str(cdef["name"])
-		desc_s = str(cdef["desc"])
-	var txt := "[b][color=#ffd43b]%s[/color][/b] — %s" % [name_s, UITheme.highlight_desc(desc_s)]
+		desc_s = _fool_desc(cid, str(cdef["desc"]))
+	var txt := "[b][color=#ffd43b]%s[/color][/b] — %s" % [name_s, desc_s]
+	var btns: Array = []
 	var cb_buy := func():
 		var res := run.buy_shop_item(idx)
 		if bool(res["ok"]):
@@ -1262,82 +1345,191 @@ func _inspect_shop_item(idx: int) -> void:
 		else:
 			sfx.play("nope")
 			_show_toast(str(res["msg"]))
-	_show_inspect(txt, [{"label": "Buy $%d" % cost, "color": UITheme.COL_GREEN, "cb": cb_buy}])
+	btns.append({"label": "Buy $%d" % cost, "color": UITheme.COL_GREEN, "cb": cb_buy})
+	if run.can_buy_and_use(item):
+		var cb_bu := func():
+			var res := run.buy_and_use_shop_item(idx)
+			if bool(res.get("ok", false)):
+				sfx.play("special", 1.1, 20)
+				_inspect_bar.visible = false
+				_show_toast(str(res["msg"]))
+				_refresh_all()
+			else:
+				sfx.play("nope")
+				_show_toast(str(res["msg"]))
+		btns.append({"label": "Buy & Use", "w": 100, "color": UITheme.COL_CHIPS, "cb": cb_bu})
+	var cb_lock := func():
+		var lres := run.toggle_lock_shop_item(idx)
+		if bool(lres.get("ok", false)):
+			sfx.play("chip", 1.15 if bool(lres.get("locked", false)) else 0.85, 14)
+			_show_toast(str(lres["msg"]))
+			_refresh_stage()
+			_inspect_shop_item(idx)
+	btns.append({"label": "Unlock" if is_locked else "Lock", "w": 84, "color": UITheme.COL_ORANGE if is_locked else Color(0.16, 0.56, 0.76), "cb": cb_lock})
+	_show_inspect(txt, btns)
 
 func _build_pack_stage() -> void:
+	_pack_sample_views.clear()
 	var vb := VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 16)
+	vb.add_theme_constant_override("separation", 10)
 	_stage.add_child(vb)
 
-	vb.add_child(UITheme.make_label("%s — Pick %d" % [run.active_pack.get("name", "Booster Pack"), run.pack_picks_left], 26, UITheme.COL_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(UITheme.make_label("%s — Pick %d" % [run.active_pack.get("name", "Booster Pack"), run.pack_picks_left], 24, UITheme.COL_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var ddef := GameData.get_deck(run.deck_id)
+	var cb := bool(settings.get("colorblind", false))
+
+	if not run.pack_sample_cards.is_empty():
+		vb.add_child(UITheme.make_label("Drawn Deck Cards (tap to select / reorder for Death):", 13, UITheme.COL_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		var shb := HBoxContainer.new()
+		shb.alignment = BoxContainer.ALIGNMENT_CENTER
+		shb.add_theme_constant_override("separation", 10)
+		vb.add_child(shb)
+		for i in range(run.pack_sample_cards.size()):
+			var sc: CardModel = run.pack_sample_cards[i]
+			var scv := CardView.new()
+			scv.setup_playing(sc, ddef["color"], ddef["accent"], Vector2(80, 110), run.deck_id, cb)
+			scv.set_selected_state(_pack_selected_sample.has(i))
+			var sidx := i
+			scv.card_pressed.connect(func(_v): _on_pack_sample_tapped(sidx))
+			shb.add_child(scv)
+			_pack_sample_views.append(scv)
 
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 14)
 	vb.add_child(hb)
 
-	var ddef := GameData.get_deck(run.deck_id)
 	for i in range(run.pack_choices.size()):
 		var ch := run.pack_choices[i]
 		if bool(ch.get("picked", false)):
 			continue
 		var cv := CardView.new()
 		if ch["kind"] == "joker":
-			cv.setup_joker(ch, false, Vector2(100, 136))
+			cv.setup_joker(ch, false, Vector2(96, 130))
 		elif ch["kind"] == "playing":
-			cv.setup_playing(ch["card"], ddef["color"], ddef["accent"], Vector2(100, 136), run.deck_id, bool(settings.get("colorblind", false)))
+			cv.setup_playing(ch["card"], ddef["color"], ddef["accent"], Vector2(96, 130), run.deck_id, cb)
 		else:
-			cv.setup_consumable(ch, Vector2(100, 136))
+			cv.setup_consumable(ch, Vector2(96, 130))
 		var idx := i
 		cv.card_pressed.connect(func(_v): _inspect_pack_choice(idx))
 		hb.add_child(cv)
 
 	var b_skip := Button.new()
 	b_skip.text = "Skip Pack"
-	b_skip.custom_minimum_size = Vector2(160, 48)
+	b_skip.custom_minimum_size = Vector2(160, 44)
 	b_skip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	UITheme.style_button(b_skip, UITheme.COL_MULT, 17)
 	b_skip.pressed.connect(func():
 		sfx.play("click")
+		_pack_selected_sample.clear()
 		run.skip_pack()
 		_inspect_bar.visible = false
 		_refresh_all()
 	)
 	vb.add_child(b_skip)
 
+func _on_pack_sample_tapped(idx: int) -> void:
+	sfx.play("card", 1.1, 8)
+	if _pack_selected_sample.has(idx):
+		_pack_selected_sample.erase(idx)
+	else:
+		if _pack_selected_sample.size() >= 3:
+			_pack_selected_sample.pop_front()
+		_pack_selected_sample.append(idx)
+	for i in range(_pack_sample_views.size()):
+		_pack_sample_views[i].set_selected_state(_pack_selected_sample.has(i))
+	if _pack_selected_sample.has(idx):
+		var c: CardModel = run.pack_sample_cards[idx]
+		var btns: Array = []
+		if idx > 0:
+			var cb_l := func():
+				run.move_pack_sample_card(idx, -1)
+				_pack_selected_sample = [idx - 1]
+				_refresh_stage()
+				_on_pack_sample_tapped(idx - 1)
+			btns.append({"label": "<", "w": 42, "color": UITheme.COL_PANEL_MID, "cb": cb_l})
+		if idx < run.pack_sample_cards.size() - 1:
+			var cb_r := func():
+				run.move_pack_sample_card(idx, 1)
+				_pack_selected_sample = [idx + 1]
+				_refresh_stage()
+				_on_pack_sample_tapped(idx + 1)
+			btns.append({"label": ">", "w": 42, "color": UITheme.COL_PANEL_MID, "cb": cb_r})
+		_show_inspect("[b]%s[/b]" % c.short_name(), btns)
+
 func _inspect_pack_choice(idx: int) -> void:
 	sfx.play("click")
 	var ch := run.pack_choices[idx]
 	var txt := ""
+	var btns: Array = []
 	if ch["kind"] == "joker":
 		var jd := GameData.get_joker(str(ch["id"]))
 		txt = "[b][color=#ffd43b]%s[/color][/b] — %s" % [jd["name"], UITheme.highlight_desc(str(jd["desc"]))]
+		var cb_pick := func():
+			var res := run.pick_pack_choice(idx)
+			if bool(res["ok"]):
+				sfx.play("special", 1.0, 18)
+				_inspect_bar.visible = false
+				_show_toast(str(res["msg"]))
+				_refresh_all()
+			else:
+				sfx.play("nope")
+				_show_toast(str(res["msg"]))
+		btns.append({"label": "Select", "color": UITheme.COL_GREEN, "cb": cb_pick})
 	elif ch["kind"] == "playing":
 		var c: CardModel = ch["card"]
 		txt = "[b]%s[/b] (%s)" % [c.short_name(), GameData.ENHANCEMENTS[c.enhancement]["name"]]
+		var cb_pick2 := func():
+			var res := run.pick_pack_choice(idx)
+			if bool(res["ok"]):
+				sfx.play("special", 1.0, 18)
+				_inspect_bar.visible = false
+				_show_toast(str(res["msg"]))
+				_refresh_all()
+			else:
+				sfx.play("nope")
+				_show_toast(str(res["msg"]))
+		btns.append({"label": "Add to Deck", "w": 115, "color": UITheme.COL_GREEN, "cb": cb_pick2})
 	else:
-		var cd := GameData.get_consumable(str(ch["id"]))
-		txt = "[b][color=#b197fc]%s[/color][/b] — %s" % [cd["name"], UITheme.highlight_desc(str(cd["desc"]))]
-
-	var cb_pick := func():
-		var res := run.pick_pack_choice(idx)
-		if bool(res["ok"]):
-			sfx.play("special", 1.0, 18)
-			_inspect_bar.visible = false
-			_show_toast(str(res["msg"]))
-			_refresh_all()
-		else:
-			sfx.play("nope")
-			_show_toast(str(res["msg"]))
-	_show_inspect(txt, [{"label": "Select", "color": UITheme.COL_GREEN, "cb": cb_pick}])
+		var cid := str(ch["id"])
+		var cd := GameData.get_consumable(cid)
+		txt = "[b][color=#b197fc]%s[/color][/b] — %s" % [cd["name"], _fool_desc(cid, str(cd["desc"]))]
+		var cb_use_now := func():
+			var res := run.use_pack_consumable_now(idx, _pack_selected_sample)
+			if bool(res["ok"]):
+				sfx.play("special", 1.1, 20)
+				_pack_selected_sample.clear()
+				_inspect_bar.visible = false
+				_show_toast(str(res["msg"]))
+				_refresh_all()
+			else:
+				sfx.play("nope")
+				_show_toast(str(res["msg"]))
+		btns.append({"label": "Use Now", "w": 96, "color": UITheme.COL_CHIPS, "cb": cb_use_now})
+		if int(cd.get("min_sel", 0)) > 0:
+			var cb_keep := func():
+				var res := run.pick_pack_choice(idx)
+				if bool(res["ok"]):
+					sfx.play("coin", 1.0, 12)
+					_inspect_bar.visible = false
+					_show_toast(str(res["msg"]))
+					_refresh_all()
+				else:
+					sfx.play("nope")
+					_show_toast(str(res["msg"]))
+			btns.append({"label": "Keep", "w": 78, "color": UITheme.COL_GREEN, "cb": cb_keep})
+	_show_inspect(txt, btns)
 
 func _show_end_modal(is_victory: bool) -> void:
 	if run.best_hand_score > float(profile.get("best_score", 0.0)):
 		profile["best_score"] = run.best_hand_score
 	if run.ante > int(profile.get("best_ante", 1)):
 		profile["best_ante"] = run.ante
+	if is_victory:
+		RunState.record_deck_stake_win(profile, run.deck_id, run.stake_idx)
 	RunState.save_profile(profile)
 	modals.show_end_screen(
 		run,

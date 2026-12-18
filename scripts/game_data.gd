@@ -164,6 +164,14 @@ const DECKS = [
 		"id": "painted", "name": "Painted Deck", "color": Color(0.88, 0.44, 0.18), "accent": Color(1.0, 0.76, 0.42),
 		"desc": "+3 Board Size, but -1 Joker slot."
 	},
+	{
+		"id": "anaglyph", "name": "Anaglyph Deck", "color": Color(0.14, 0.56, 0.62), "accent": Color(0.98, 0.34, 0.44),
+		"desc": "Gain a random Skip Tag after defeating each Boss Blind."
+	},
+	{
+		"id": "gilded", "name": "Gilded Deck", "color": Color(0.84, 0.62, 0.12), "accent": Color(1.0, 0.90, 0.46),
+		"desc": "Start with 6 Gold cards and $8 max interest ($13 with Seed Money), but Blinds are 1.15X larger."
+	},
 ]
 
 # =============================================================================
@@ -212,6 +220,9 @@ const JOKERS = [
 	{"id": "red_card", "name": "Red Card", "rarity": "Common", "cost": 5, "desc": "Gains +3 Mult whenever any Booster Pack is skipped."},
 	{"id": "runner", "name": "Runner", "rarity": "Common", "cost": 5, "desc": "Gains +15 Chips whenever a 4-Different Set is played."},
 	{"id": "splash", "name": "Splash", "rarity": "Common", "cost": 4, "desc": "Select up to 2 extra non-Set rider cards; all selected cards score!"},
+	{"id": "credit_card", "name": "Credit Card", "rarity": "Common", "cost": 1, "desc": "Go up to -$20 in debt when shopping or rerolling!"},
+	{"id": "popcorn", "name": "Popcorn", "rarity": "Common", "cost": 5, "desc": "+20 Mult, loses -4 Mult per round played."},
+	{"id": "abstract", "name": "Abstract Joker", "rarity": "Common", "cost": 4, "desc": "+3 Mult for each Joker card."},
 
 	# --- Uncommon ---
 	{"id": "fuzzy_logic", "name": "Fuzzy Logic", "rarity": "Uncommon", "cost": 6, "desc": "Allows playing 3 cards with 1 mismatched attribute as a Fuzzy Set."},
@@ -236,6 +247,8 @@ const JOKERS = [
 	{"id": "to_the_moon", "name": "To the Moon", "rarity": "Uncommon", "cost": 5, "desc": "Earn an extra $1 of interest for every $5 you have at end of round."},
 	{"id": "burglar", "name": "Burglar", "rarity": "Uncommon", "cost": 6, "desc": "When Blind is selected, gain +3 Hands and lose all Discards."},
 	{"id": "oops_all_6s", "name": "Oops! All 6s", "rarity": "Uncommon", "cost": 4, "desc": "Doubles all listed probabilities (e.g. 1 in 4 becomes 2 in 4)."},
+	{"id": "loyalty_card", "name": "Loyalty Card", "rarity": "Uncommon", "cost": 5, "desc": "X4 Mult every 5th Hand played."},
+	{"id": "ramen", "name": "Ramen", "rarity": "Uncommon", "cost": 6, "desc": "X2 Mult. Loses -X0.05 Mult for every card discarded."},
 
 	# --- Rare ---
 	{"id": "chaos_theory", "name": "Chaos Theory", "rarity": "Rare", "cost": 8, "desc": "X3 Mult if played Set is Pure Chaos (4 Different)."},
@@ -245,6 +258,8 @@ const JOKERS = [
 	{"id": "wee_joker", "name": "Wee Joker", "rarity": "Rare", "cost": 8, "desc": "Gains +12 Chips when each Count-1 card is scored."},
 	{"id": "dna", "name": "DNA", "rarity": "Rare", "cost": 8, "desc": "On first Hand of round, adds a permanent copy of the leftmost scored card to deck."},
 	{"id": "vagabond", "name": "Vagabond", "rarity": "Rare", "cost": 8, "desc": "Creates a Tarot card if Hand is played with $4 or less."},
+	{"id": "campfire", "name": "Campfire", "rarity": "Rare", "cost": 8, "desc": "Gains +X0.25 Mult per card/Joker sold (resets after Boss Blind)."},
+	{"id": "invisible_joker", "name": "Invisible Joker", "rarity": "Rare", "cost": 8, "desc": "After 2 rounds, sell this card to duplicate a random other Joker."},
 
 	# --- Legendary ---
 	{"id": "chicot", "name": "Chicot", "rarity": "Legendary", "cost": 20, "desc": "Disables effect of every Boss Blind."},
@@ -252,6 +267,7 @@ const JOKERS = [
 	{"id": "canio", "name": "Canio", "rarity": "Legendary", "cost": 20, "desc": "Gains X1 Mult when any Set card is destroyed."},
 	{"id": "yorick", "name": "Yorick", "rarity": "Legendary", "cost": 20, "desc": "Gains X1 Mult every 15 cards discarded."},
 	{"id": "perkeo", "name": "Perkeo", "rarity": "Legendary", "cost": 20, "desc": "Creates a Negative copy of 1 random Consumable when leaving the Shop."},
+	{"id": "fortuna", "name": "Fortuna", "rarity": "Legendary", "cost": 20, "desc": "Gains +X0.2 Mult whenever buying a shop item/voucher/pack, and Rerolls cost $2 less."},
 ]
 
 # =============================================================================
@@ -280,6 +296,9 @@ const TAROTS = [
 	{"id": "amethyst", "name": "The Amethyst", "type": "tarot", "cost": 3, "min_sel": 1, "max_sel": 3, "desc": "Converts up to 3 selected cards to Purple."},
 	{"id": "prism", "name": "The Prism", "type": "tarot", "cost": 3, "min_sel": 1, "max_sel": 2, "desc": "Cycles Shape (Diamond -> Oval -> Squiggle) on up to 2 selected cards."},
 	{"id": "judgement", "name": "Judgement", "type": "tarot", "cost": 3, "min_sel": 0, "max_sel": 0, "desc": "Creates a random Joker card (if room)."},
+	{"id": "alchemist", "name": "The Alchemist", "type": "tarot", "cost": 3, "min_sel": 1, "max_sel": 1, "desc": "Adds +25 permanent Bonus Chips to 1 selected card."},
+	{"id": "mirror", "name": "The Mirror", "type": "tarot", "cost": 3, "min_sel": 1, "max_sel": 1, "desc": "Creates 1 exact copy of 1 selected card in your deck."},
+	{"id": "jester_tarot", "name": "The Jester", "type": "tarot", "cost": 3, "min_sel": 0, "max_sel": 0, "desc": "Creates a random Common or Uncommon Joker (if room) and grants +$3."},
 ]
 
 # =============================================================================
@@ -318,6 +337,7 @@ const SPECTRALS = [
 	{"id": "cryptid", "name": "Cryptid", "type": "spectral", "cost": 4, "min_sel": 1, "max_sel": 1, "desc": "Create 2 exact copies of 1 selected card in your deck."},
 	{"id": "black_hole", "name": "Black Hole", "type": "spectral", "cost": 6, "min_sel": 0, "max_sel": 0, "desc": "Upgrade every Set Hand Type by 1 level!"},
 	{"id": "soul", "name": "The Soul", "type": "spectral", "cost": 6, "min_sel": 0, "max_sel": 0, "desc": "Creates a Legendary Joker!"},
+	{"id": "incantation", "name": "Incantation", "type": "spectral", "cost": 4, "min_sel": 0, "max_sel": 0, "desc": "Destroys 1 random card and adds 3 random Enhanced Set cards to your deck."},
 ]
 
 # =============================================================================
@@ -499,3 +519,20 @@ static func get_deck(id: String) -> Dictionary:
 		if d["id"] == id:
 			return d
 	return DECKS[0]
+
+static func get_stake_def(idx: int) -> Dictionary:
+	return STAKES[clampi(idx, 0, STAKES.size() - 1)]
+
+static func get_highest_beaten_stake(deck_wins: Dictionary, did: String) -> int:
+	var arr: Array = deck_wins.get(did, [])
+	var best := -1
+	for item in arr:
+		if typeof(item) == TYPE_STRING:
+			for i in range(STAKES.size()):
+				if STAKES[i]["id"] == item and i > best:
+					best = i
+		else:
+			var idx := int(item)
+			if idx > best:
+				best = idx
+	return best
