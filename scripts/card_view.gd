@@ -170,24 +170,25 @@ func _draw() -> void:
 
 	if compat_badge != "":
 		var is_c := (compat_badge == "COMPAT")
-		var ccol := Color(0.20, 0.78, 0.42) if is_c else Color(0.92, 0.28, 0.30)
-		var c_rect := Rect2(4, 22 if sub_badge != "" else 4, size.x - 8, 15)
-		draw_rect(c_rect, Color(0.06, 0.08, 0.12, 0.90))
+		var ccol := Color(0.36, 0.96, 0.56) if is_c else Color(1.0, 0.42, 0.42)
+		var c_rect := Rect2(size.x * 0.5 - 29.0, size.y - 40.0, 58.0, 16.0)
+		draw_rect(c_rect, Color(0.06, 0.08, 0.12, 0.92))
 		draw_rect(c_rect, ccol, false, 1.4)
 		draw_string(font, Vector2(c_rect.position.x, c_rect.position.y + 12), compat_badge, HORIZONTAL_ALIGNMENT_CENTER, c_rect.size.x, 9, ccol)
 
 	if locked_badge:
-		var l_rect := Rect2(4, size.y - 18, size.x - 8, 15)
-		draw_rect(l_rect, Color(0.08, 0.22, 0.30, 0.94))
-		draw_string(font, Vector2(l_rect.position.x, l_rect.position.y + 12), "LOCKED", HORIZONTAL_ALIGNMENT_CENTER, l_rect.size.x, 9, Color(0.45, 0.94, 1.0))
+		var l_rect := Rect2(size.x * 0.5 - 31.0, size.y - 18.0, 62.0, 16.0)
+		draw_rect(l_rect, Color(0.05, 0.14, 0.22, 0.96))
+		draw_rect(l_rect, Color(0.28, 0.90, 1.0), false, 1.5)
+		draw_string(font, Vector2(l_rect.position.x, l_rect.position.y + 12), "LOCKED", HORIZONTAL_ALIGNMENT_CENTER, l_rect.size.x, 9, Color(0.55, 0.96, 1.0))
 
 	if sub_badge != "":
-		var b_rect := Rect2(4, 4, size.x - 8, 18)
-		draw_rect(b_rect, Color(0.06, 0.08, 0.12, 0.82))
-		draw_string(font, Vector2(6, 17), sub_badge, HORIZONTAL_ALIGNMENT_CENTER, size.x - 12, 11, UITheme.COL_GOLD)
+		var b_rect := Rect2(size.x * 0.5 - 28.0, size.y - 40.0, 56.0, 16.0)
+		draw_rect(b_rect, Color(0.08, 0.10, 0.14, 0.92))
+		draw_string(font, Vector2(b_rect.position.x, b_rect.position.y + 12), sub_badge, HORIZONTAL_ALIGNMENT_CENTER, b_rect.size.x, 10, UITheme.COL_GOLD)
 
 	if price_tag >= 0:
-		var p_rect := Rect2(size.x * 0.5 - 22, -10, 44, 20)
+		var p_rect := Rect2(size.x * 0.5 - 22, -18, 44, 20)
 		draw_rect(p_rect, Color(0.12, 0.14, 0.18, 0.95))
 		draw_rect(p_rect, UITheme.COL_GOLD, false, 1.8)
 		draw_string(font, Vector2(p_rect.position.x, p_rect.position.y + 15), "$%d" % price_tag, HORIZONTAL_ALIGNMENT_CENTER, p_rect.size.x, 12, UITheme.COL_GOLD)

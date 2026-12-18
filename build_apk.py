@@ -16,7 +16,7 @@ SIG_TMP = os.path.abspath("setlatro/v2_sig.bin")
 
 PKG_NAME = "com.setlatro.android"
 APP_LABEL = "Setlatro"
-VERSION_NAME = "1.1.0"
+VERSION_NAME = "1.2.0"
 
 ICON_REPLACEMENTS = {
     "res/drawable/splash_icon.webp": "setlatro/icons/splash_432.png",
@@ -243,6 +243,14 @@ def collect_game_assets() -> list[tuple[str, bytes]]:
     for fn in sorted(os.listdir(scripts_dir)):
         if fn.endswith(".gd"):
             rel_files.append(f"scripts/{fn}")
+    sprites_dir = os.path.join(PROJECT_DIR, "assets", "sprites")
+    if os.path.isdir(sprites_dir):
+        for root_dir, _, files in sorted(os.walk(sprites_dir)):
+            for fn in sorted(files):
+                if fn.endswith((".webp", ".png")):
+                    abs_f = os.path.join(root_dir, fn)
+                    rel_f = os.path.relpath(abs_f, PROJECT_DIR).replace("\\", "/")
+                    rel_files.append(rel_f)
     for rf in rel_files:
         full = os.path.join(PROJECT_DIR, rf)
         with open(full, "rb") as f:

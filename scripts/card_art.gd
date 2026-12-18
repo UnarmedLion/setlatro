@@ -2,11 +2,41 @@ class_name CardArt
 extends RefCounted
 
 static var _font: Font
+static var _sprite_cache: Dictionary = {}
 
 static func _get_font() -> Font:
 	if _font == null:
 		_font = ThemeDB.fallback_font
 	return _font
+
+static func get_sprite(cat: String, id: String) -> Texture2D:
+	var key := "%s/%s" % [cat, id]
+	if _sprite_cache.has(key):
+		return _sprite_cache[key]
+	var tex: Texture2D = null
+	var path := "res://assets/sprites/%s/%s.webp" % [cat, id]
+	if FileAccess.file_exists(path):
+		var bytes := FileAccess.get_file_as_bytes(path)
+		if not bytes.is_empty():
+			var img := Image.new()
+			if img.load_webp_from_buffer(bytes) == OK:
+				tex = ImageTexture.create_from_image(img)
+	_sprite_cache[key] = tex
+	return tex
+
+static func _draw_round_border(ctrl: Control, rect: Rect2, col: Color, width: float, radius: float) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.border_color = col
+	sb.set_border_width_all(int(ceil(width)))
+	sb.set_corner_radius_all(int(radius))
+	ctrl.draw_style_box(sb, rect)
+
+static func _draw_round_fill(ctrl: Control, rect: Rect2, col: Color, radius: float) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(int(radius))
+	ctrl.draw_style_box(sb, rect)
 
 static func draw_rounded_box(ctrl: Control, rect: Rect2, bg: Color, border: Color, radius: float = 10.0, border_w: float = 2.0) -> void:
 	var sb := StyleBoxFlat.new()
@@ -42,6 +72,11 @@ static func _draw_star(ctrl: Control, c: Vector2, outer_r: float, inner_r: float
 	ctrl.draw_colored_polygon(pts, col)
 
 static func draw_deck_back(ctrl: Control, rect: Rect2, deck_id: String, back_col: Color, accent_col: Color) -> void:
+	var tex := get_sprite("decks", deck_id)
+	if tex != null:
+		ctrl.draw_texture_rect(tex, rect, false)
+		_draw_round_border(ctrl, rect, accent_col * Color(1, 1, 1, 0.72), 1.8, 10.0)
+		return
 	draw_rounded_box(ctrl, rect, Color(0.95, 0.92, 0.85), Color(0.86, 0.72, 0.30), 10.0, 2.2)
 	var inner := rect.grow(-4.0)
 	var inner_sb := StyleBoxFlat.new()
@@ -255,15 +290,33 @@ static func draw_joker_art(ctrl: Control, rect: Rect2, jdef: Dictionary, jdata: 
 	var rar := str(jdef.get("rarity", "Common"))
 	var rcol: Color = GameData.RARITY_COLORS.get(rar, Color(0.18, 0.56, 0.96))
 	var jid := str(jdef.get("id", "joker"))
+	var font := _get_font()
+	var jname := str(jdef.get("name", "Joker"))
+	if jname.length() > 13:
+		jname = jname.substr(0, 12) + "."
 
-	# Cohesive 1920s Art Deco Ivory-Parchment + Gold-Pinstripe Joker Frame!
-	draw_rounded_box(ctrl, rect, Color(0.95, 0.92, 0.85), rcol, 10.0, 2.5)
-	var inner := Rect2(rect.position + Vector2(5, 5), rect.size - Vector2(10, 28))
-	draw_rounded_box(ctrl, inner, Color(0.11, 0.13, 0.18), Color(0.88, 0.72, 0.28), 7.0, 1.6)
-	_draw_deco_corners(ctrl, inner, Color(0.96, 0.82, 0.36, 0.80), 6.0)
+	# Cohesive 1920s Art Deco Ivory-Parchment + Gold-Pinstripe Joker Frame
+	_draw_round_fill(ctrl, rect, Color(0.95, 0.92, 0.84), 10.0)
+	_draw_round_border(ctrl, rect, rcol, 3.0, 10.0)
+	_draw_round_border(ctrl, rect.grow(-3.0), Color(0.84, 0.68, 0.30, 0.55), 1.0, 8.0)
 
-	var c := inner.get_center()
-	var r := minf(inner.size.x, inner.size.y) * 0.30
+	var is_mini := rect.size.y < 88.0
+	var art := Rect2(rect.position + Vector2(4, 4), rect.size - Vector2(8, 20)) if is_mini else Rect2(rect.position + Vector2(6, 18), rect.size - Vector2(12, 40))
+
+	var tex := get_sprite("jokers", jid)
+	if tex != null:
+		ctrl.draw_texture_rect(tex, art, false)
+		_draw_round_border(ctrl, art, Color(0.84, 0.68, 0.30, 0.78), 1.3, 6.0)
+		if not is_mini:
+			ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.position.y + 14), rar.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 9, rcol.darkened(0.15))
+		ctrl.draw_string(font, Vector2(rect.position.x + 3, rect.end.y - (5 if is_mini else 8)), jname, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 6, 9 if is_mini else 11, Color(0.10, 0.12, 0.16))
+		return
+
+	draw_rounded_box(ctrl, art, Color(0.11, 0.13, 0.18), Color(0.88, 0.72, 0.28), 7.0, 1.6)
+	_draw_deco_corners(ctrl, art, Color(0.96, 0.82, 0.36, 0.80), 6.0)
+
+	var c := art.get_center()
+	var r := minf(art.size.x, art.size.y) * 0.30
 
 	# Art Deco sunburst rays behind emblem
 	for k in range(8):
@@ -292,14 +345,13 @@ static func draw_joker_art(ctrl: Control, rect: Rect2, jdef: Dictionary, jdata: 
 		ctrl.draw_circle(c + Vector2(0, -r * 0.38), r * 0.34, GameData.SET_INK_COLORS[1])
 		ctrl.draw_circle(c + Vector2(r * 0.55, r * 0.25), r * 0.34, GameData.SET_INK_COLORS[2])
 
-	var font := _get_font()
-	var jname := str(jdef.get("name", "Joker"))
-	if jname.length() > 11:
-		jname = jname.substr(0, 10) + "."
+	if not is_mini:
+		ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.position.y + 14), rar.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 9, rcol.darkened(0.15))
 	ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.end.y - 7), jname, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 11, Color(0.10, 0.10, 0.14))
 
 static func draw_consumable_art(ctrl: Control, rect: Rect2, cdef: Dictionary) -> void:
 	var ctype := str(cdef.get("type", "tarot"))
+	var cid := str(cdef.get("id", ""))
 	var bg := Color(0.20, 0.13, 0.30)
 	var bd := Color(0.86, 0.66, 0.32)
 	if ctype == "planet":
@@ -308,6 +360,28 @@ static func draw_consumable_art(ctrl: Control, rect: Rect2, cdef: Dictionary) ->
 	elif ctype == "spectral":
 		bg = Color(0.09, 0.24, 0.28)
 		bd = Color(0.42, 0.94, 0.98)
+
+	var font := _get_font()
+	var cname := str(cdef.get("name", "Card"))
+	if cname.length() > 12:
+		cname = cname.substr(0, 11) + "."
+	var is_mini := rect.size.y < 88.0
+
+	var tex := get_sprite(ctype, cid)
+	if tex != null:
+		ctrl.draw_texture_rect(tex, rect, false)
+		_draw_round_border(ctrl, rect, bd, 2.2, 10.0)
+		if not is_mini:
+			var pill := Rect2(rect.position + Vector2(rect.size.x * 0.5 - 26, 4), Vector2(52, 13))
+			_draw_round_fill(ctrl, pill, Color(0.06, 0.07, 0.11, 0.86), 4.0)
+			ctrl.draw_string(font, pill.position + Vector2(0, 10), ctype.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 8, bd)
+		var rib_h := 16.0 if is_mini else 18.0
+		var rib := Rect2(rect.position + Vector2(4, rect.size.y - rib_h - 4), Vector2(rect.size.x - 8, rib_h))
+		_draw_round_fill(ctrl, rib, Color(0.06, 0.07, 0.11, 0.88), 5.0)
+		_draw_round_border(ctrl, rib, bd * Color(1, 1, 1, 0.65), 1.0, 5.0)
+		ctrl.draw_string(font, Vector2(rect.position.x + 3, rect.end.y - (7 if is_mini else 9)), cname, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 6, 9 if is_mini else 10, Color.WHITE)
+		return
+
 	draw_rounded_box(ctrl, rect, bg, bd, 10.0, 2.2)
 	_draw_deco_corners(ctrl, rect, Color(0.96, 0.82, 0.36, 0.65), 6.0)
 
@@ -327,10 +401,6 @@ static func draw_consumable_art(ctrl: Control, rect: Rect2, cdef: Dictionary) ->
 		ctrl.draw_colored_polygon(pts, Color(0.76, 0.48, 0.98))
 		_draw_star(ctrl, c, r * 0.55, r * 0.22, 4, Color(1.0, 0.88, 0.44))
 
-	var font := _get_font()
-	var cname := str(cdef.get("name", "Card"))
-	if cname.length() > 11:
-		cname = cname.substr(0, 10) + "."
 	ctrl.draw_string(font, Vector2(rect.position.x + 3, rect.end.y - 8), cname, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 6, 11, Color.WHITE)
 
 static func draw_pack_art(ctrl: Control, rect: Rect2, pdef: Dictionary) -> void:
@@ -341,18 +411,55 @@ static func draw_pack_art(ctrl: Control, rect: Rect2, pdef: Dictionary) -> void:
 		"standard": col = Color(0.84, 0.26, 0.28)
 		"buffoon": col = Color(0.92, 0.56, 0.16)
 		"spectral": col = Color(0.20, 0.72, 0.78)
+	var font := _get_font()
+	var nm := str(pdef.get("name", "Pack")).replace(" Pack", "")
+	var pick_n := int(pdef.get("pick", 1))
+	var cnt_n := int(pdef.get("count", 3))
+	var tex := get_sprite("packs", kind)
+	if tex != null:
+		ctrl.draw_texture_rect(tex, rect, false)
+		_draw_round_border(ctrl, rect, col.lightened(0.35), 2.2, 11.0)
+		var rib := Rect2(rect.position + Vector2(5, rect.size.y - 34), Vector2(rect.size.x - 10, 29))
+		_draw_round_fill(ctrl, rib, Color(0.05, 0.06, 0.09, 0.86), 7.0)
+		_draw_round_border(ctrl, rib, col.lightened(0.28) * Color(1, 1, 1, 0.70), 1.2, 7.0)
+		ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.end.y - 19), nm.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 11, Color.WHITE)
+		ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.end.y - 8), "PICK %d OF %d" % [pick_n, cnt_n], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 8, Color(1.0, 0.90, 0.50))
+		return
 	draw_rounded_box(ctrl, rect, col.darkened(0.28), Color(0.96, 0.82, 0.36), 11.0, 2.5)
 	_draw_deco_corners(ctrl, rect, Color(1.0, 0.90, 0.55, 0.75), 7.0)
 	var c := rect.get_center() - Vector2(0, 8)
 	_draw_star(ctrl, c, minf(rect.size.x, rect.size.y) * 0.24, minf(rect.size.x, rect.size.y) * 0.11, 5, col.lightened(0.30))
-	var font := _get_font()
 	ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.end.y - 10), str(pdef.get("name", "Pack")), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 12, Color.WHITE)
 
 static func draw_voucher_art(ctrl: Control, rect: Rect2, vdef: Dictionary) -> void:
+	var vid := str(vdef.get("id", ""))
+	var font := _get_font()
+	var vnm := str(vdef.get("name", "Voucher"))
+	if vnm.length() > 13:
+		vnm = vnm.substr(0, 12) + "."
+	var is_mini := rect.size.y < 88.0
+	var tex := get_sprite("vouchers", vid)
+	if tex != null:
+		ctrl.draw_texture_rect(tex, rect, false)
+		_draw_round_border(ctrl, rect, Color(1.0, 0.84, 0.36), 2.4, 10.0)
+		ctrl.draw_circle(rect.position + Vector2(0, rect.size.y * 0.5), 6.0, Color(0.11, 0.14, 0.17))
+		ctrl.draw_circle(rect.position + Vector2(rect.size.x, rect.size.y * 0.5), 6.0, Color(0.11, 0.14, 0.17))
+		if not is_mini:
+			var vp := Rect2(rect.position + Vector2(rect.size.x * 0.5 - 30, 5), Vector2(60, 14))
+			_draw_round_fill(ctrl, vp, Color(0.06, 0.07, 0.11, 0.88), 4.0)
+			ctrl.draw_string(font, vp.position + Vector2(0, 11), "VOUCHER", HORIZONTAL_ALIGNMENT_CENTER, vp.size.x, 9, Color(1.0, 0.86, 0.36))
+			var vrib := Rect2(rect.position + Vector2(5, rect.size.y - 32), Vector2(rect.size.x - 10, 27))
+			_draw_round_fill(ctrl, vrib, Color(0.06, 0.07, 0.11, 0.88), 6.0)
+			ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.end.y - 18), vnm, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 11, Color.WHITE)
+			ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.end.y - 7), "PERMANENT", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 8, Color(0.82, 0.92, 1.0))
+		else:
+			var vrib := Rect2(rect.position + Vector2(3, rect.size.y - 18), Vector2(rect.size.x - 6, 15))
+			_draw_round_fill(ctrl, vrib, Color(0.06, 0.07, 0.11, 0.88), 4.0)
+			ctrl.draw_string(font, Vector2(rect.position.x + 2, rect.end.y - 6), vnm, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 4, 8, Color.WHITE)
+		return
 	draw_rounded_box(ctrl, rect, Color(0.76, 0.54, 0.14), Color(1.0, 0.86, 0.36), 10.0, 2.5)
 	_draw_deco_corners(ctrl, rect, Color(0.25, 0.16, 0.02, 0.65), 6.0)
 	var c := rect.get_center() - Vector2(0, 8)
 	ctrl.draw_rect(Rect2(c - Vector2(18, 14), Vector2(36, 26)), Color(0.98, 0.90, 0.62))
 	ctrl.draw_rect(Rect2(c - Vector2(14, 10), Vector2(28, 18)), Color(0.45, 0.28, 0.04), false, 1.5)
-	var font := _get_font()
 	ctrl.draw_string(font, Vector2(rect.position.x + 4, rect.end.y - 10), str(vdef.get("name", "Voucher")), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 11, Color(0.12, 0.08, 0.02))
